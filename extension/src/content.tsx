@@ -106,7 +106,7 @@ if (!contentWindow.__youtubeNotesContentInitialized) {
         }
         if (chrome.runtime.lastError || !response?.success) {
           console.error(
-            "[YouTube Notes] Failed to fetch video context:",
+            "[NoteShelf] Failed to fetch video context:",
             chrome.runtime.lastError?.message ?? response?.error,
           );
           renderSidebar(
@@ -166,7 +166,7 @@ if (!contentWindow.__youtubeNotesContentInitialized) {
       }
       if (chrome.runtime.lastError || !response?.success) {
         console.error(
-          "[YouTube Notes] Failed to fetch page notes:",
+          "[NoteShelf] Failed to fetch page notes:",
           chrome.runtime.lastError?.message ?? response?.error,
         );
         renderSidebar(

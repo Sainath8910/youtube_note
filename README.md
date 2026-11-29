@@ -1,6 +1,6 @@
 > **Try the live application:** [https://youtube-note-veif.onrender.com/](https://youtube-note-veif.onrender.com/)
 
-# YouTube Notes
+# NoteShelf
 
 YouTube Notes is a learning workspace for capturing and organizing notes while watching YouTube videos or reading web pages. This is the **non-AI version** of the project: it helps you collect and revisit learning material without AI-generated answers or summaries.
 

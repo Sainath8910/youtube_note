@@ -191,7 +191,7 @@ function AuthForm({
             ? "Save what you learn and pick up where you left off."
             : mode === "forgot_password"
               ? "Enter the email address on your account and we'll send a reset link."
-              : "Sign in to continue to your YouTube Knowledge workspace."}
+              : "Sign in to continue to your NoteShelf workspace."}
         </p>
 
         {mode !== "forgot_password" && (
@@ -328,7 +328,7 @@ function AuthForm({
             ? "Remembered your password?"
             : isSignup
               ? "Already have an account?"
-              : "New to YouTube Knowledge?"}{" "}
+              : "New to NoteShelf?"}{" "}
           <button
             type="button"
             disabled={pending}
@@ -442,7 +442,7 @@ function PasswordResetForm({
         <p className="auth-subtitle">
           {verification === "verifying"
             ? "Verifying your secure password reset link…"
-            : "Set a new password for your YouTube Knowledge account."}
+            : "Set a new password for your NoteShelf account."}
         </p>
         {verification === "verifying" && (
           <div className="auth-loading" aria-live="polite">

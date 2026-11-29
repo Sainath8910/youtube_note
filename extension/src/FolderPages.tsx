@@ -5,6 +5,7 @@ import {
   FileText,
   Folder,
   Globe,
+  Pin,
   Plus,
   Search,
   Trash2,
@@ -21,6 +22,7 @@ import {
   type DashboardFolder,
   type DashboardFolderSearchResult,
 } from "./folderApi";
+import { updateDashboardNotePin } from "./dashboardApi";
 
 type LoadState<T> =
   | { status: "loading" }
@@ -328,6 +330,26 @@ export function FolderDetailPage({
     }
   };
 
+  const togglePin = async (note: DashboardNote) => {
+    if (notes.status !== "ready") return;
+    const nextPinned = note.is_pinned !== true;
+    const previousNotes = notes.data;
+    const optimisticNotes = previousNotes
+      .map((item) =>
+        item.id === note.id ? { ...item, is_pinned: nextPinned } : item,
+      )
+      .sort((left, right) =>
+        Number(right.is_pinned === true) - Number(left.is_pinned === true),
+      );
+    setNotes({ status: "ready", data: optimisticNotes });
+    try {
+      await updateDashboardNotePin(note.id, nextPinned);
+    } catch (error) {
+      setNotes({ status: "ready", data: previousNotes });
+      setOperationError(errorMessage(error, "Could not update the pinned note."));
+    }
+  };
+
   return (
     <div className="folder-detail-page">
       {folder.status === "loading" ? (
@@ -470,10 +492,20 @@ export function FolderDetailPage({
             ) : notes.data.length ? (
               <div className="notes-list">
                 {notes.data.map((note) => (
-                  <article className="note-row" key={note.id}>
+                  <article className={`note-row has-pin-action${note.is_pinned ? " is-pinned" : ""}`} key={note.id}>
                     <button className="note-row-select-button" type="button" onClick={() => onOpenNote(note.id)} aria-label={`View note: ${note.title || "Untitled note"}`}>
                       <span className={`note-type-icon${note.note_type === "VIDEO" ? " is-video" : note.note_type === "STANDALONE" && note.source_url?.trim() ? " is-url" : ""}`} aria-hidden="true">{note.note_type === "STANDALONE" && note.source_url?.trim() ? <Globe size={16} /> : <FileText size={16} />}</span>
-                      <span className="note-row-copy"><span className="note-row-title">{note.title || "Untitled note"}</span><span className="note-metadata">{note.note_type === "VIDEO" ? "Video note" : note.source_url?.trim() ? "URL note" : "Standalone note"}</span></span>
+                      <span className="note-row-copy"><span className="note-row-title">{note.title || "Untitled note"}</span><span className="note-metadata">{note.note_type === "VIDEO" ? "Video note" : note.source_url?.trim() ? "Web Resource" : "Standalone note"}</span></span>
+                    </button>
+                    <button
+                      className={`note-pin-button${note.is_pinned ? " is-pinned" : ""}`}
+                      type="button"
+                      aria-label={note.is_pinned ? "Unpin note" : "Pin note"}
+                      aria-pressed={note.is_pinned === true}
+                      title={note.is_pinned ? "Unpin note" : "Pin note"}
+                      onClick={() => void togglePin(note)}
+                    >
+                      <Pin size={15} fill={note.is_pinned ? "currentColor" : "none"} aria-hidden="true" />
                     </button>
                   </article>
                 ))}

@@ -46,6 +46,7 @@ class NoteSerializer(serializers.ModelSerializer):
             "content",
             "note_type",
             "folder",
+            "is_pinned",
             "folder_path",
             "video",
             "video_detail",

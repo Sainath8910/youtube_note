@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "YouTube Notes",
+  "name": "NoteShelf",
   "version": "0.1.0",
   "description": "Save notes for YouTube videos and web learning pages.",
   "action": {
-    "default_title": "Open the page sidebar or YouTube Notes dashboard",
+    "default_title": "Open the NoteShelf page sidebar or dashboard",
     "default_icon": {
       "16": "icon-16.png",
       "32": "icon-32.png",

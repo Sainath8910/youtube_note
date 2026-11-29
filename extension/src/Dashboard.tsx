@@ -8,7 +8,6 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowUpRight,
-  BookOpen,
   Clapperboard,
   Clock3,
   Download,
@@ -18,6 +17,7 @@ import {
   Folder,
   Globe,
   House,
+  Library,
   Menu,
   Play,
   Plus,
@@ -128,7 +128,7 @@ const navigation = [
   { route: "notes", label: "Notes", icon: FileText },
   { route: "videos", label: "Videos", icon: Clapperboard },
   { route: "folders", label: "Folders", icon: Folder },
-  { route: "sources", label: "Sources", icon: Globe },
+  { route: "sources", label: "Web Resources", icon: Globe },
   { route: "playlists", label: "Playlists", icon: ListVideo },
   { route: "trash", label: "Trash", icon: Trash2 },
   { route: "profile", label: "Profile", icon: UserRound },
@@ -153,7 +153,7 @@ const routeContent: Record<
     message: "",
   },
   sources: {
-    title: "Sources",
+    title: "Web Resources",
     description: "Browse web pages linked to your notes.",
     message: "",
   },
@@ -844,13 +844,13 @@ function Sidebar({ activeRoute, mobileOpen, onNavigate }: SidebarProps) {
         className="brand"
         href="#/dashboard"
         onClick={onNavigate}
-        aria-label="YouTube Notes dashboard"
+        aria-label="NoteShelf dashboard"
       >
         <span className="brand-mark">
-          <BookOpen size={21} aria-hidden="true" />
+          <Library size={21} aria-hidden="true" />
         </span>
         <span className="brand-copy">
-          <strong>YouTube Notes</strong>
+          <strong>NoteShelf</strong>
           <span>LEARNING WORKSPACE</span>
         </span>
       </a>
@@ -2977,7 +2977,7 @@ function NoteWorkspace({
                     {note.note_type === "VIDEO"
                       ? "Video note"
                       : note.source_url?.trim()
-                        ? "URL note"
+                        ? "Web Resource"
                         : "Standalone note"}
                   </span>
                   {hasVideo && <span>Associated video</span>}
@@ -2994,6 +2994,7 @@ function NoteWorkspace({
                 </div>
               )}
             </div>
+            <div className="note-workspace-header-actions">
             {mode === "write" && (
               <button
                 className="workspace-save-button"
@@ -3084,39 +3085,39 @@ function NoteWorkspace({
                 </button>
               </div>
             )}
-          </div>
-
-          <div className="note-folder-organize-row">
-            <div>
-              <span className="note-folder-organize-label">
-                {isNew ? "Save to" : "Folder"}
-              </span>
-              <FolderPath
-                path={
-                  isNew
-                    ? newNoteFolder?.breadcrumbs ??
-                      (newNoteFolder
-                        ? [{ id: newNoteFolder.id, name: newNoteFolder.name }]
-                        : [])
-                    : note?.folder_path ?? []
-                }
-                className="note-folder-organize-path"
-                emptyLabel={
-                  isNew || note?.folder == null
-                    ? "No Folder"
-                    : "Folder path unavailable"
-                }
-              />
+            <div className="note-folder-organize-row">
+              <div>
+                <span className="note-folder-organize-label">
+                  {isNew ? "Save to" : "Folder"}
+                </span>
+                <FolderPath
+                  path={
+                    isNew
+                      ? newNoteFolder?.breadcrumbs ??
+                        (newNoteFolder
+                          ? [{ id: newNoteFolder.id, name: newNoteFolder.name }]
+                          : [])
+                      : note?.folder_path ?? []
+                  }
+                  className="note-folder-organize-path"
+                  emptyLabel={
+                    isNew || note?.folder == null
+                      ? "No Folder"
+                      : "Folder path unavailable"
+                  }
+                />
+              </div>
+              <button
+                className="workspace-secondary-button"
+                type="button"
+                onClick={() => setIsOrganizerOpen(true)}
+                disabled={isSaving}
+              >
+                <Folder size={15} aria-hidden="true" />
+                {isNew ? "Choose Folder" : "Organize"}
+              </button>
             </div>
-            <button
-              className="workspace-secondary-button"
-              type="button"
-              onClick={() => setIsOrganizerOpen(true)}
-              disabled={isSaving}
-            >
-              <Folder size={15} aria-hidden="true" />
-              {isNew ? "Choose Folder" : "Organize"}
-            </button>
+            </div>
           </div>
 
           {isOrganizerOpen && (
@@ -3383,7 +3384,7 @@ function NotesListState({
         </span>
         <h3>No notes saved yet</h3>
         <p>
-          Open a YouTube video and use the YouTube Notes sidebar to capture
+          Open a YouTube video and use the NoteShelf sidebar to capture
           your first note.
         </p>
         <a

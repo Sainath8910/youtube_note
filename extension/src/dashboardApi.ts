@@ -195,6 +195,7 @@ export function normalizeNote(value: unknown, index: number): DashboardNote {
     note_type: value.note_type,
     video: value.video,
     folder: value.folder,
+    is_pinned: value.is_pinned === true,
     timestamp_seconds:
       typeof value.timestamp_seconds === "number"
         ? value.timestamp_seconds
@@ -250,6 +251,18 @@ export async function updateDashboardNoteFolder(
     type: "UPDATE_NOTE",
     noteId,
     data: { folder },
+  });
+  return normalizeSavedNote(savedNote);
+}
+
+export async function updateDashboardNotePin(
+  noteId: number,
+  isPinned: boolean,
+): Promise<DashboardNote> {
+  const savedNote = await sendNoteCommand({
+    type: "UPDATE_NOTE",
+    noteId,
+    data: { is_pinned: isPinned },
   });
   return normalizeSavedNote(savedNote);
 }

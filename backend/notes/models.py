@@ -73,6 +73,7 @@ class Note(models.Model):
         blank=True,
         related_name="notes",
     )
+    is_pinned = models.BooleanField(default=False, db_index=True)
 
     video = models.ForeignKey(
         "videos.Video",

@@ -667,8 +667,38 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
+  position: relative;
   padding: 13px 1px;
   border-top: 1px solid rgba(34, 48, 68, 0.75);
+}
+
+.note-row.has-pin-action .note-row-select-button {
+  width: 100%;
+  padding-right: 34px;
+}
+
+.note-pin-button {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  display: inline-grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 50%;
+  color: #91a3b8;
+  background: transparent;
+  cursor: pointer;
+}
+
+.note-pin-button:hover,
+.note-pin-button.is-pinned {
+  color: #a5f3fc;
+  background: rgba(34, 211, 238, 0.12);
+  box-shadow: 0 0 10px rgba(103, 232, 249, 0.75);
 }
 
 .notes-list.is-compact .note-row:first-child {
@@ -2664,6 +2694,31 @@
 
 .note-workspace-heading .note-detail-metadata {
   margin-top: 14px;
+}
+
+.note-workspace-header-actions {
+  display: flex;
+  width: min(280px, 34%);
+  flex: 0 0 min(280px, 34%);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.note-workspace-header-actions .note-folder-organize-row {
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 0;
+  padding: 8px 9px;
+}
+
+.note-workspace-header-actions .note-folder-organize-row > div {
+  flex: 1 1 auto;
+}
+
+.note-workspace-header-actions .note-folder-organize-path {
+  margin-top: 3px;
+  font-size: 11px;
 }
 
 .workspace-video-context {
@@ -4982,6 +5037,12 @@ a.analysis-display-timestamp-item:hover {
 
   .note-workspace-heading {
     flex-direction: column;
+  }
+
+  .note-workspace-header-actions {
+    width: 100%;
+    flex-basis: auto;
+    align-items: stretch;
   }
 
   .workspace-read-actions {

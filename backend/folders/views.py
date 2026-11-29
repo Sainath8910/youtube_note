@@ -160,6 +160,7 @@ class FolderNotesListView(generics.ListAPIView):
             "video",
             "folder",
         ).order_by(
+            "-is_pinned",
             "-updated_at",
             "-id",
         )

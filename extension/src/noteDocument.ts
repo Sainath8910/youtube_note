@@ -77,6 +77,7 @@ export interface VideoNote {
   note_type: string;
   video?: number | null;
   folder?: number | null;
+  is_pinned?: boolean;
   folder_path?: FolderPathItem[];
   timestamp_seconds?: number | null;
   created_at?: string;
