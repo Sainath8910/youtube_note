@@ -4,13 +4,16 @@ import {
   ArrowUpRight,
   FileText,
   Folder,
+  FolderPlus,
   Globe,
+  Grid2X2,
+  List,
   Pin,
   Plus,
   Search,
   Trash2,
 } from "lucide-react";
-import type { DashboardNote } from "./dashboardApi";
+import { updateDashboardNoteFolder, type DashboardNote } from "./dashboardApi";
 import {
   createDashboardFolder,
   deleteDashboardFolder,
@@ -131,12 +134,31 @@ export function FoldersPage({
   });
   const [retry, setRetry] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [sortBy, setSortBy] = useState<"updated" | "name" | "created">("updated");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [folderCounts, setFolderCounts] = useState<Record<number, { subfolders?: number; notes?: number; error?: string }>>({});
 
   useEffect(() => {
     let active = true;
     listDashboardFolders(null)
       .then((folders) => {
-        if (active) setState({ status: "ready", data: folders });
+        if (!active) return;
+        setState({ status: "ready", data: folders });
+        void Promise.all(
+          folders.map(async (folder) => {
+            try {
+              const [children, notes] = await Promise.all([
+                listDashboardFolders(folder.id),
+                getDashboardFolderNotes(folder.id),
+              ]);
+              return [folder.id, { subfolders: children.length, notes: notes.length }] as const;
+            } catch (error) {
+              return [folder.id, { error: errorMessage(error, "Could not load folder counts.") }] as const;
+            }
+          }),
+        ).then((counts) => {
+          if (active) setFolderCounts(Object.fromEntries(counts));
+        });
       })
       .catch((error: unknown) => {
         if (active) {
@@ -157,11 +179,17 @@ export function FoldersPage({
   };
 
   return (
-    <section
-      className="content-card folders-page-card"
-      aria-labelledby="folders-list-heading"
-      aria-busy={state.status === "loading"}
-    >
+    <div className="folder-page-layout">
+      <FolderSearchPage
+        notesState={notesState}
+        onRetryNotes={onRetryNotes}
+        onOpenNote={onOpenNote}
+      />
+      <section
+        className="content-card folders-page-card"
+        aria-labelledby="folders-list-heading"
+        aria-busy={state.status === "loading"}
+      >
       <div className="card-heading folders-page-heading">
         <div>
           <div className="card-title-row">
@@ -182,21 +210,25 @@ export function FoldersPage({
       </div>
 
       {creating && (
-        <FolderCreateForm
-          parentId={null}
-          onCancel={() => setCreating(false)}
-          onCreated={() => {
-            setCreating(false);
-            refresh();
-          }}
-        />
+        <div className="folder-modal-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setCreating(false);
+        }}>
+          <section className="folder-create-modal" role="dialog" aria-modal="true" aria-labelledby="create-folder-title">
+            <div className="folder-modal-heading">
+              <span className="empty-state-icon"><FolderPlus size={20} aria-hidden="true" /></span>
+              <div><h2 id="create-folder-title">Create a folder</h2><p>Add a clear name and optional description.</p></div>
+            </div>
+            <FolderCreateForm
+              parentId={null}
+              onCancel={() => setCreating(false)}
+              onCreated={() => {
+                setCreating(false);
+                refresh();
+              }}
+            />
+          </section>
+        </div>
       )}
-
-      <FolderSearchPage
-        notesState={notesState}
-        onRetryNotes={onRetryNotes}
-        onOpenNote={onOpenNote}
-      />
 
       {state.status === "loading" ? (
         <div className="folder-loading" role="status" aria-label="Loading folders">
@@ -224,33 +256,74 @@ export function FoldersPage({
           </button>
         </div>
       ) : (
-        <div className="folder-list">
-          {state.data.map((folder) => (
-            <a className="folder-row" href={`#/folders/${folder.id}`} key={folder.id}>
-              <span className="folder-row-icon"><Folder size={18} aria-hidden="true" /></span>
-              <div className="folder-row-copy">
-                <div className="folder-row-heading">
-                  <h3>{folder.name}</h3>
-                  <time className="folder-row-date" dateTime={folder.created_at}>
-                    Created {formatFolderDate(folder.created_at)}
-                  </time>
-                </div>
-                {folder.description.trim() && <p>{folder.description}</p>}
-              </div>
-              <ArrowUpRight className="folder-row-arrow" size={16} aria-hidden="true" />
-            </a>
-          ))}
-        </div>
+        <>
+          <div className="folder-toolbar">
+            <div className="folder-toolbar-count">
+              <strong>{state.data.length}</strong>
+              <span>{state.data.length === 1 ? "folder" : "folders"}</span>
+            </div>
+            <label className="folder-sort-control">
+              <span>Sort</span>
+              <select value={sortBy} onChange={(event) => setSortBy(event.target.value as typeof sortBy)}>
+                <option value="updated">Recently updated</option>
+                <option value="name">Name</option>
+                <option value="created">Newest</option>
+              </select>
+            </label>
+            <div className="folder-view-toggle" aria-label="Folder view">
+              <button type="button" className={viewMode === "grid" ? "is-active" : ""} aria-label="Grid view" aria-pressed={viewMode === "grid"} onClick={() => setViewMode("grid")}><Grid2X2 size={15} /></button>
+              <button type="button" className={viewMode === "list" ? "is-active" : ""} aria-label="List view" aria-pressed={viewMode === "list"} onClick={() => setViewMode("list")}><List size={16} /></button>
+            </div>
+          </div>
+          <div className={`folder-list is-${viewMode}`}>
+            {[...state.data]
+              .sort((left, right) => sortBy === "name"
+                ? left.name.localeCompare(right.name)
+                : sortBy === "created"
+                  ? Date.parse(right.created_at) - Date.parse(left.created_at)
+                  : Date.parse(right.updated_at) - Date.parse(left.updated_at))
+              .map((folder) => (
+                <a className="folder-row folder-card" href={`#/folders/${folder.id}`} key={folder.id}>
+                  <span className="folder-row-icon"><Folder size={20} aria-hidden="true" /></span>
+                  <div className="folder-row-copy">
+                    <div className="folder-row-heading">
+                      <h3>{folder.name}</h3>
+                      <time className="folder-row-date" dateTime={folder.updated_at}>Updated {formatFolderDate(folder.updated_at)}</time>
+                    </div>
+                    {folder.description.trim() ? <p>{folder.description}</p> : <p className="folder-card-empty-description">No description</p>}
+                    <div className="folder-card-stats">
+                      {folderCounts[folder.id] === undefined ? (
+                        <span>Loading counts…</span>
+                      ) : folderCounts[folder.id]?.error ? (
+                        <span title={folderCounts[folder.id]?.error}>Counts unavailable</span>
+                      ) : (
+                        <>
+                          <span>{folderCounts[folder.id]?.subfolders ?? "—"} subfolders</span>
+                          <span>{folderCounts[folder.id]?.notes ?? "—"} notes</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <ArrowUpRight className="folder-row-arrow" size={16} aria-hidden="true" />
+                </a>
+              ))}
+          </div>
+        </>
       )}
-    </section>
+      </section>
+    </div>
   );
 }
 
 export function FolderDetailPage({
   folderId,
+  notesState,
+  onRetryNotes,
   onOpenNote,
 }: {
   folderId: number;
+  notesState: LoadState<DashboardNote[]>;
+  onRetryNotes: () => void;
   onOpenNote: (noteId: number) => void;
 }) {
   const [folder, setFolder] = useState<LoadState<DashboardFolder>>({ status: "loading" });
@@ -258,6 +331,9 @@ export function FolderDetailPage({
   const [notes, setNotes] = useState<LoadState<DashboardNote[]>>({ status: "loading" });
   const [retry, setRetry] = useState(0);
   const [creating, setCreating] = useState(false);
+  const [activeTab, setActiveTab] = useState<"notes" | "folders">("notes");
+  const [noteSortBy, setNoteSortBy] = useState<"updated" | "created" | "name">("updated");
+  const [childSortBy, setChildSortBy] = useState<"updated" | "created" | "name">("updated");
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
   const [operationError, setOperationError] = useState<string | null>(null);
@@ -350,6 +426,42 @@ export function FolderDetailPage({
     }
   };
 
+  const moveDraggedNote = async (noteId: number, destinationFolderId: number) => {
+    if (notes.status !== "ready") return;
+    const previousNotes = notes.data;
+    setNotes({
+      status: "ready",
+      data: previousNotes.filter((note) => note.id !== noteId),
+    });
+    try {
+      await updateDashboardNoteFolder(noteId, destinationFolderId);
+      refresh();
+    } catch (error) {
+      setNotes({ status: "ready", data: previousNotes });
+      setOperationError(errorMessage(error, "Could not move this note."));
+    }
+  };
+
+  const sortedChildren = children.status === "ready"
+    ? [...children.data].sort((left, right) =>
+        childSortBy === "name"
+          ? left.name.localeCompare(right.name)
+          : childSortBy === "created"
+            ? Date.parse(right.created_at) - Date.parse(left.created_at)
+            : Date.parse(right.updated_at) - Date.parse(left.updated_at),
+      )
+    : [];
+  const sortedNotes = notes.status === "ready"
+    ? [...notes.data].sort((left, right) => {
+        const pinnedDifference = Number(right.is_pinned === true) - Number(left.is_pinned === true);
+        if (pinnedDifference !== 0) return pinnedDifference;
+        if (noteSortBy === "name") return left.title.localeCompare(right.title);
+        const leftDate = Date.parse(noteSortBy === "created" ? left.created_at ?? "" : left.updated_at ?? "");
+        const rightDate = Date.parse(noteSortBy === "created" ? right.created_at ?? "" : right.updated_at ?? "");
+        return (Number.isFinite(rightDate) ? rightDate : 0) - (Number.isFinite(leftDate) ? leftDate : 0);
+      })
+    : [];
+
   return (
     <div className="folder-detail-page">
       {folder.status === "loading" ? (
@@ -407,8 +519,16 @@ export function FolderDetailPage({
                   </form>
                 ) : (
                   <>
-                    <h2>{folder.data.name}</h2>
+                    <div className="folder-detail-title">
+                      <span className="section-icon"><Folder size={18} aria-hidden="true" /></span>
+                      <h2>{folder.data.name}</h2>
+                    </div>
                     {folder.data.description.trim() && <p>{folder.data.description}</p>}
+                    <div className="folder-detail-stats" aria-label="Folder contents">
+                      <span><strong>{children.status === "ready" ? children.data.length : "—"}</strong> subfolders</span>
+                      <span><strong>{notes.status === "ready" ? notes.data.length : "—"}</strong> notes</span>
+                      <time dateTime={folder.data.updated_at}>Updated {formatFolderDate(folder.data.updated_at)}</time>
+                    </div>
                   </>
                 )}
               </div>
@@ -437,53 +557,88 @@ export function FolderDetailPage({
               </div>
             )}
             {operationError && <p className="folder-operation-error" role="alert">{operationError}</p>}
-            {!creating && !renaming && !confirmDelete && (
-              <button className="new-note-button" type="button" onClick={() => setCreating(true)}>
-                <Plus size={15} aria-hidden="true" /> New Subfolder
-              </button>
-            )}
             {creating && (
-              <FolderCreateForm
-                parentId={folderId}
-                onCancel={() => setCreating(false)}
-                onCreated={() => {
-                  setCreating(false);
-                  refresh();
-                }}
-              />
+              <div className="folder-modal-backdrop" role="presentation" onMouseDown={(event) => {
+                if (event.target === event.currentTarget) setCreating(false);
+              }}>
+                <section className="folder-create-modal" role="dialog" aria-modal="true" aria-labelledby="create-subfolder-title">
+                  <div className="folder-modal-heading">
+                    <span className="empty-state-icon"><FolderPlus size={20} aria-hidden="true" /></span>
+                    <div><h2 id="create-subfolder-title">Create a subfolder</h2><p>Organize this folder with a new nested folder.</p></div>
+                  </div>
+                  <FolderCreateForm
+                    parentId={folderId}
+                    onCancel={() => setCreating(false)}
+                    onCreated={() => {
+                      setCreating(false);
+                      refresh();
+                    }}
+                  />
+                </section>
+              </div>
             )}
           </section>
 
-          <section className="content-card folder-subfolders-card">
-            <div className="card-heading">
-              <div><h2>Subfolders</h2><p>Folders inside {folder.data.name}</p></div>
-            </div>
-            {children.status === "loading" ? (
-              <div className="folder-loading" role="status" aria-label="Loading subfolders"><span /><span /></div>
-            ) : children.status === "error" ? (
-              <div className="inline-state error-state" role="alert">
-                <AlertCircle size={18} aria-hidden="true" /><div><p>{children.message}</p><button className="inline-action" type="button" onClick={refresh}>Try again</button></div>
-              </div>
-            ) : children.data.length ? (
-              <div className="folder-list">
-                {children.data.map((child) => (
-                  <a className="folder-row" href={`#/folders/${child.id}`} key={child.id}>
-                    <span className="folder-row-icon"><Folder size={18} aria-hidden="true" /></span>
-                    <div className="folder-row-copy"><div className="folder-row-heading"><h3>{child.name}</h3></div>{child.description.trim() && <p>{child.description}</p>}</div>
-                    <ArrowUpRight className="folder-row-arrow" size={16} aria-hidden="true" />
-                  </a>
-                ))}
-              </div>
-            ) : (
-              <div className="folder-notes-empty"><Folder size={20} aria-hidden="true" /><h3>No subfolders yet.</h3></div>
-            )}
-          </section>
+          <div className="folder-search-context">
+            <FolderSearchPage notesState={notesState} onRetryNotes={onRetryNotes} onOpenNote={onOpenNote} />
+          </div>
 
-          <section className="content-card folder-notes-card">
-            <div className="card-heading">
-              <div><div className="card-title-row"><span className="section-icon"><FileText size={16} aria-hidden="true" /></span><h2>Notes</h2></div><p>Notes saved in this folder</p></div>
+          <section className="content-card folder-content-card">
+            <div className="folder-tabs-header">
+              <div className="folder-tabs" role="group" aria-label="Folder contents">
+                <button type="button" aria-pressed={activeTab === "notes"} className={activeTab === "notes" ? "is-active" : ""} onClick={() => setActiveTab("notes")}>
+                  <FileText size={15} aria-hidden="true" /> Notes <span>{notes.status === "ready" ? notes.data.length : "—"}</span>
+                </button>
+                <button type="button" aria-pressed={activeTab === "folders"} className={activeTab === "folders" ? "is-active" : ""} onClick={() => setActiveTab("folders")}>
+                  <Folder size={15} aria-hidden="true" /> Folders <span>{children.status === "ready" ? children.data.length : "—"}</span>
+                </button>
+              </div>
+              {activeTab === "folders" && !creating && !renaming && !confirmDelete && (
+                <button className="new-note-button" type="button" onClick={() => setCreating(true)}>
+                  <Plus size={15} aria-hidden="true" /> New Subfolder
+                </button>
+              )}
+              <label className="folder-sort-control">
+                <span>Sort</span>
+                <select
+                  value={activeTab === "notes" ? noteSortBy : childSortBy}
+                  onChange={(event) => activeTab === "notes"
+                    ? setNoteSortBy(event.target.value as typeof noteSortBy)
+                    : setChildSortBy(event.target.value as typeof childSortBy)}
+                >
+                  <option value="updated">Recently updated</option>
+                  <option value="created">Recently created</option>
+                  <option value="name">A-Z</option>
+                </select>
+              </label>
             </div>
-            {notes.status === "loading" ? (
+            {activeTab === "folders" ? (
+              children.status === "loading" ? (
+                <div className="folder-loading" role="status" aria-label="Loading subfolders"><span /><span /></div>
+              ) : children.status === "error" ? (
+                <div className="inline-state error-state" role="alert">
+                  <AlertCircle size={18} aria-hidden="true" /><div><p>{children.message}</p><button className="inline-action" type="button" onClick={refresh}>Try again</button></div>
+                </div>
+              ) : sortedChildren.length ? (
+                <div className="folder-list">
+                  {sortedChildren.map((child) => (
+                    <a className="folder-row" href={`#/folders/${child.id}`} key={child.id}
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const noteId = Number(event.dataTransfer.getData("application/x-note-id"));
+                        if (Number.isSafeInteger(noteId) && noteId > 0) void moveDraggedNote(noteId, child.id);
+                      }}>
+                      <span className="folder-row-icon"><Folder size={18} aria-hidden="true" /></span>
+                      <div className="folder-row-copy"><div className="folder-row-heading"><h3>{child.name}</h3><time className="folder-row-date" dateTime={child.updated_at}>Updated {formatFolderDate(child.updated_at)}</time></div>{child.description.trim() && <p>{child.description}</p>}</div>
+                      <ArrowUpRight className="folder-row-arrow" size={16} aria-hidden="true" />
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <div className="folder-notes-empty"><Folder size={20} aria-hidden="true" /><h3>No subfolders yet.</h3><p>Create a subfolder to organize this folder.</p></div>
+              )
+            ) : notes.status === "loading" ? (
               <div className="folder-loading" role="status" aria-label="Loading notes"><span /><span /></div>
             ) : notes.status === "error" ? (
               <div className="inline-state error-state" role="alert">
@@ -491,27 +646,36 @@ export function FolderDetailPage({
               </div>
             ) : notes.data.length ? (
               <div className="notes-list">
-                {notes.data.map((note) => (
-                  <article className={`note-row has-pin-action${note.is_pinned ? " is-pinned" : ""}`} key={note.id}>
+                {sortedNotes.map((note) => (
+                  <article className={`note-row has-pin-action${note.is_pinned ? " is-pinned" : ""}`} key={note.id} draggable
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData("application/x-note-id", String(note.id));
+                    }}>
                     <button className="note-row-select-button" type="button" onClick={() => onOpenNote(note.id)} aria-label={`View note: ${note.title || "Untitled note"}`}>
                       <span className={`note-type-icon${note.note_type === "VIDEO" ? " is-video" : note.note_type === "STANDALONE" && note.source_url?.trim() ? " is-url" : ""}`} aria-hidden="true">{note.note_type === "STANDALONE" && note.source_url?.trim() ? <Globe size={16} /> : <FileText size={16} />}</span>
-                      <span className="note-row-copy"><span className="note-row-title">{note.title || "Untitled note"}</span><span className="note-metadata">{note.note_type === "VIDEO" ? "Video note" : note.source_url?.trim() ? "Web Resource" : "Standalone note"}</span></span>
+                      <span className="note-row-copy">
+                        <span className="note-row-title">{note.title || "Untitled note"}</span>
+                        <span className="note-metadata">
+                          {note.is_pinned && <span className="note-type-label">Pinned</span>}
+                          <span className="note-type-label">
+                            {note.note_type === "VIDEO"
+                              ? "Video note"
+                              : note.source_url?.trim()
+                                ? "Web Resource"
+                                : "Standalone note"}
+                          </span>
+                        </span>
+                      </span>
                     </button>
-                    <button
-                      className={`note-pin-button${note.is_pinned ? " is-pinned" : ""}`}
-                      type="button"
-                      aria-label={note.is_pinned ? "Unpin note" : "Pin note"}
-                      aria-pressed={note.is_pinned === true}
-                      title={note.is_pinned ? "Unpin note" : "Pin note"}
-                      onClick={() => void togglePin(note)}
-                    >
+                    <button className={`note-pin-button${note.is_pinned ? " is-pinned" : ""}`} type="button" aria-label={note.is_pinned ? "Unpin note" : "Pin note"} aria-pressed={note.is_pinned === true} title={note.is_pinned ? "Unpin note" : "Pin note"} onClick={() => void togglePin(note)}>
                       <Pin size={15} fill={note.is_pinned ? "currentColor" : "none"} aria-hidden="true" />
                     </button>
                   </article>
                 ))}
               </div>
             ) : (
-              <div className="folder-notes-empty"><FileText size={20} aria-hidden="true" /><h3>No notes in this folder yet.</h3></div>
+              <div className="folder-notes-empty"><FileText size={20} aria-hidden="true" /><h3>No notes in this folder yet.</h3><p>Create a note or move an existing note into this folder.</p></div>
             )}
           </section>
         </>
@@ -588,8 +752,17 @@ export function FolderSearchPage({
       : [];
 
   return (
-    <section className="content-card folder-search-panel">
-      <label className="folder-search-input">
+    <>
+      {normalizedQuery && (
+        <button
+          className="folder-search-backdrop"
+          type="button"
+          aria-label="Close search results"
+          onClick={() => setQuery("")}
+        />
+      )}
+      <section className={`content-card folder-search-panel${normalizedQuery ? " is-open" : ""}`}>
+        <label className="folder-search-input">
         <span className="visually-hidden">Search folders and notes</span>
         <Search size={17} aria-hidden="true" />
         <input
@@ -599,12 +772,10 @@ export function FolderSearchPage({
           placeholder="Search folders and notes..."
           aria-label="Search folders and notes"
         />
-      </label>
+        </label>
+        <div className="folder-search-popover">
       {currentFolderState === null ? (
-        <div className="folder-search-message" role="status">
-          <Folder size={20} aria-hidden="true" />
-          <div><strong>Search your learning space</strong><p>Enter a folder name or note title to search.</p></div>
-        </div>
+        null
       ) : currentFolderState.status === "loading" ? (
         <div className="folder-search-message" role="status"><span className="folder-search-loading-indicator" aria-hidden="true" /><p>Searching folders…</p></div>
       ) : currentFolderState.status === "error" ? (
@@ -635,7 +806,7 @@ export function FolderSearchPage({
           </ul>
         </div>
       ) : null}
-      {notesState.status === "loading" ? (
+      {normalizedQuery && (notesState.status === "loading" ? (
         <div className="folder-search-message" role="status"><span className="folder-search-loading-indicator" aria-hidden="true" /><p>Loading notes…</p></div>
       ) : notesState.status === "error" ? (
         <div className="folder-search-message is-error" role="alert">
@@ -659,7 +830,9 @@ export function FolderSearchPage({
         </div>
       ) : normalizedQuery && currentFolderState?.status === "ready" && currentFolderState.data.length === 0 ? (
         <div className="folder-search-message" role="status"><Search size={19} aria-hidden="true" /><p>No matching folders or notes.</p></div>
-      ) : null}
-    </section>
+      ) : null)}
+        </div>
+      </section>
+    </>
   );
 }

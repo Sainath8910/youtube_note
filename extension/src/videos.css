@@ -45,7 +45,7 @@
 
 .video-library-controls {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) repeat(3, minmax(145px, auto));
+  grid-template-columns: minmax(235px, 2.5fr) repeat(3, minmax(120px, 1fr));
   align-items: end;
   gap: 9px;
 }

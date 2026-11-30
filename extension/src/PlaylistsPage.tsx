@@ -12,6 +12,7 @@ import {
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
   X,
@@ -73,6 +74,7 @@ export function PlaylistsPage({
   const [kind, setKind] = useState<"all" | "YOUTUBE" | "CUSTOM">("all");
   const [sort, setSort] = useState<"updated" | "added" | "title" | "videos">("updated");
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [detailRefresh, setDetailRefresh] = useState(0);
   const [pickerMode, setPickerMode] = useState<PickerMode>(null);
   const [title, setTitle] = useState("");
@@ -99,6 +101,7 @@ export function PlaylistsPage({
   useEffect(() => {
     let active = true;
     const requestKey = JSON.stringify([page, query, kind, sort]);
+    setIsRefreshing(true);
     listDashboardPlaylists({
       page,
       pageSize,
@@ -117,6 +120,9 @@ export function PlaylistsPage({
             message: requestError instanceof Error ? requestError.message : "Could not load playlists.",
           });
         }
+      })
+      .finally(() => {
+        if (active) setIsRefreshing(false);
       });
     return () => { active = false; };
   }, [page, query, kind, sort, refreshVersion]);
@@ -297,6 +303,10 @@ export function PlaylistsPage({
     ? Math.max(1, Math.ceil(listState.data.count / pageSize))
     : 1;
   const videoTotalPages = Math.max(1, Math.ceil(videoCount / 8));
+  const listRefreshing =
+    isRefreshing ||
+    listState.status === "loading" ||
+    listState.key !== listRequestKey;
 
   return (
     <section className="content-card playlists-page" aria-labelledby="playlists-heading">
@@ -468,7 +478,7 @@ export function PlaylistsPage({
             )}
           </>
         ) : (
-          <p role="status">
+          <p className="playlist-loading-message" role="status">
             {detailLoadError?.id === playlistId
               ? detailLoadError.message
               : "Loading playlist…"}
@@ -481,9 +491,28 @@ export function PlaylistsPage({
               <h2 id="playlists-heading">Playlists</h2>
               <p>Organize and revisit videos from YouTube or your own playlists.</p>
             </div>
-            <button className="primary-link" type="button" onClick={() => openPicker("create")}>
-              <Plus size={16} aria-hidden="true" /> New playlist
-            </button>
+            <div className="playlist-list-actions">
+              <button
+                className="icon-button"
+                type="button"
+                aria-label="Refresh playlists"
+                title="Refresh playlists"
+                disabled={listRefreshing}
+                onClick={() => {
+                  setIsRefreshing(true);
+                  setRefreshVersion((version) => version + 1);
+                }}
+              >
+                <RefreshCw
+                  className={listRefreshing ? "is-spinning" : undefined}
+                  size={16}
+                  aria-hidden="true"
+                />
+              </button>
+              <button className="primary-link" type="button" onClick={() => openPicker("create")}>
+                <Plus size={16} aria-hidden="true" /> New playlist
+              </button>
+            </div>
           </header>
           <div className="playlist-library-controls">
             <label className="video-search-field">
@@ -503,7 +532,7 @@ export function PlaylistsPage({
             </select>
           </div>
           {listState.status === "loading" || listState.key !== listRequestKey ? (
-            <p role="status">Loading playlists…</p>
+            <p className="playlist-loading-message" role="status">Loading playlists…</p>
           ) : listState.status === "error" ? (
             <div role="alert" className="folder-empty-state">
               <p>{listState.message}</p>
@@ -600,7 +629,7 @@ export function PlaylistsPage({
             </div>
             <div className="playlist-picker-results">
               {videoLoading ? (
-                <p role="status">Loading videos…</p>
+                <p className="playlist-loading-message" role="status">Loading videos…</p>
               ) : videoPageData.length ? (
                 videoPageData.map((video) => (
                   <label

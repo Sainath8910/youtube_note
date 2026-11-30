@@ -547,7 +547,7 @@ function Dashboard({
       : route === "notes"
         ? "Your saved notes, collected from the YouTube learning sidebar."
         : route === "folders" && location.folderId !== null
-          ? "Notes saved in this folder."
+          ? ""
           : routeContent[route].description;
 
   if (location.noteWorkspace) {
@@ -676,7 +676,7 @@ function Dashboard({
               <h1 ref={pageHeadingRef} tabIndex={-1}>
                 {route === "dashboard" ? "Your learning space" : pageTitle}
               </h1>
-              <p className="page-description">{pageDescription}</p>
+              {pageDescription && <p className="page-description">{pageDescription}</p>}
             </div>
             <a
               className="primary-link"
@@ -762,6 +762,12 @@ function Dashboard({
             <FolderDetailPage
               key={location.folderId}
               folderId={location.folderId}
+              notesState={
+                dashboardState.status === "ready"
+                  ? { status: "ready", data: dashboardState.data.notes }
+                  : dashboardState
+              }
+              onRetryNotes={refreshDashboard}
               onOpenNote={(noteId) => {
                 window.location.hash = `#/notes/${noteId}`;
               }}
@@ -1427,6 +1433,16 @@ function QuickActions({ onViewNotes }: { onViewNotes: () => void }) {
           <span className="quick-action-copy">
             <strong>Browse your notes</strong>
             <span>Review the ideas you have saved</span>
+          </span>
+          <ArrowUpRight size={16} aria-hidden="true" />
+        </a>
+        <a className="quick-action-card" href="#/folders">
+          <span className="quick-action-icon folders-action-icon">
+            <Folder size={18} aria-hidden="true" />
+          </span>
+          <span className="quick-action-copy">
+            <strong>Organize with folders</strong>
+            <span>Group related notes by topic</span>
           </span>
           <ArrowUpRight size={16} aria-hidden="true" />
         </a>

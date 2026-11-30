@@ -17,17 +17,27 @@
   gap: 12px;
 }
 
+.playlist-list-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .playlist-list-header h2,
 .playlist-detail-heading h2 {
   margin: 0;
   color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 620;
+  letter-spacing: -0.2px;
+  line-height: 1.35;
 }
 
 .playlist-list-header p,
 .playlist-detail-heading p {
   margin: 6px 0 0;
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .playlist-library-controls,
@@ -58,6 +68,13 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.playlist-loading-message {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .playlist-library-card {

@@ -5,6 +5,7 @@ import {
   FileText,
   Folder,
   ListVideo,
+  RefreshCw,
   Search,
   RotateCcw,
   Trash2,
@@ -167,8 +168,19 @@ export function TrashPage() {
             <p>Deleted items stay here for 30 days. Deleting a folder keeps its notes in your Notes list.</p>
           </div>
         </div>
-        <button className="workspace-secondary-button" type="button" onClick={() => void refresh()} disabled={state.status === "loading"}>
-          Refresh
+        <button
+          className="icon-button"
+          type="button"
+          aria-label="Refresh Trash"
+          title="Refresh Trash"
+          onClick={() => void refresh()}
+          disabled={state.status === "loading"}
+        >
+          <RefreshCw
+            className={state.status === "loading" ? "is-spinning" : undefined}
+            size={16}
+            aria-hidden="true"
+          />
         </button>
       </header>
       {error && <p className="trash-page-error" role="alert">{error}</p>}
@@ -190,7 +202,9 @@ export function TrashPage() {
           </button>
         ))}
       </div>
-      <div className="trash-page-controls">
+      <div
+        className={`trash-page-controls${activeTab === "folder" || activeTab === "playlist" ? " is-single-filter" : ""}`}
+      >
         <label className="trash-page-search">
           <Search size={15} aria-hidden="true" />
           <input
