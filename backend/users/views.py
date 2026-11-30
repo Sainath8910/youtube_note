@@ -5,6 +5,7 @@ from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from config.throttles import ProfileMutationThrottle
 
 
 USERNAME_PATTERN = re.compile(r"^[a-z0-9_]{3,30}$")
@@ -49,6 +50,7 @@ class CurrentUserView(APIView):
 
 class ProfileView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [ProfileMutationThrottle]
 
     @staticmethod
     def _response(user):

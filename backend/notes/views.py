@@ -1,6 +1,7 @@
 import logging
 
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import generics, status
 from rest_framework.exceptions import APIException, NotFound
 from rest_framework.permissions import IsAuthenticated
@@ -17,6 +18,7 @@ from videos.services.youtube import (
 from playlists.services import add_video_to_youtube_playlist
 
 from .models import Note
+from folders.models import Folder
 from .serializers import NoteSerializer
 from .trash import (
     TrashRestoreConflict,
@@ -29,13 +31,41 @@ from .trash import (
 logger = logging.getLogger(__name__)
 
 
+def _live_folder_ids(user):
+    folders = {
+        folder["id"]: folder
+        for folder in Folder.objects.filter(
+            user=user,
+            deleted_at__isnull=True,
+        ).values("id", "parent_id")
+    }
+    live_ids = set()
+    for folder_id in folders:
+        visited = set()
+        current_id = folder_id
+        while current_id is not None:
+            if current_id in visited:
+                break
+            visited.add(current_id)
+            folder = folders.get(current_id)
+            if folder is None:
+                break
+            if folder["parent_id"] is None:
+                live_ids.add(folder_id)
+            current_id = folder["parent_id"]
+    return live_ids
+
+
 class NoteListCreateView(generics.ListCreateAPIView):
     serializer_class = NoteSerializer
 
     def get_queryset(self):
+        live_folder_ids = _live_folder_ids(self.request.user)
         return Note.objects.filter(
             user=self.request.user,
             deleted_at__isnull=True,
+        ).filter(
+            Q(folder__isnull=True) | Q(folder_id__in=live_folder_ids)
         ).select_related(
             "video",
             "folder",
@@ -49,9 +79,12 @@ class NoteDetailView(generics.RetrieveUpdateDestroyAPIView):
     serializer_class = NoteSerializer
 
     def get_queryset(self):
+        live_folder_ids = _live_folder_ids(self.request.user)
         return Note.objects.filter(
             user=self.request.user,
             deleted_at__isnull=True,
+        ).filter(
+            Q(folder__isnull=True) | Q(folder_id__in=live_folder_ids)
         ).select_related(
             "video",
             "folder",

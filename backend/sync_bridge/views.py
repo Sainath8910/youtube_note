@@ -1,4 +1,4 @@
-from uuid import UUID
+from uuid import UUID, uuid4
 from datetime import timedelta
 
 from django.core import signing
@@ -8,19 +8,33 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from config.throttles import SyncBridgeThrottle
 
 from folders.models import Folder
 from notes.models import Note
 from playlists.models import Playlist
 
 from .authentication import BridgePeerAndUserAuthentication
-from .models import BootstrapSnapshot, ChangeEvent, IdentityMapping, RecordState
-from .services import apply_change, installation_uuid, snapshot_rows
+from .models import (
+    BootstrapSnapshot,
+    ChangeEvent,
+    IdentityMapping,
+    RecordState,
+    SyncConflict,
+    SyncHistory,
+)
+from .services import (
+    apply_change,
+    installation_uuid,
+    portable_snapshot,
+    snapshot_rows,
+)
 
 
 class PeerView(APIView):
     authentication_classes = [BridgePeerAndUserAuthentication]
     permission_classes = [IsAuthenticated]
+    throttle_classes = [SyncBridgeThrottle]
 
     @property
     def peer_id(self):
@@ -125,13 +139,29 @@ class PeerApplyView(PeerView):
         changes = request.data.get("changes")
         if not isinstance(changes, list) or not 1 <= len(changes) <= 50:
             return Response({"detail": "changes must contain 1 to 50 items."}, status=400)
-        results = [
-            apply_change(request.user, item, self.peer_id)
-            if isinstance(item, dict)
-            else {"status": "invalid", "reason": "invalid_change"}
-            for item in changes
-        ]
-        return Response({"results": results})
+        results = []
+        batch_rejected = False
+        try:
+            with transaction.atomic():
+                results = [
+                    apply_change(request.user, item, self.peer_id)
+                    if isinstance(item, dict)
+                    else {"status": "invalid", "reason": "invalid_change"}
+                    for item in changes
+                ]
+                if any(
+                    result.get("status") in {"invalid", "conflict"}
+                    for result in results
+                ):
+                    batch_rejected = True
+                    raise IntegrityError("Sync batch rejected.")
+        except IntegrityError:
+            pass
+        return Response({
+            "results": results,
+            "batch_status": "rejected" if batch_rejected else "accepted",
+            "rollback": batch_rejected,
+        })
 
 
 class PeerReconcileView(PeerView):
@@ -206,6 +236,141 @@ class PeerReconcileView(PeerView):
             }]
             mapping.save(update_fields=["status", "audit", "updated_at"])
         return Response({"mapping_id": str(mapping.mapping_id), "status": mapping.status})
+
+
+class PeerHistoryView(PeerView):
+    def get(self, request):
+        entity = request.query_params.get("entity")
+        record_uuid = request.query_params.get("record_uuid")
+        queryset = ChangeEvent.objects.filter(owner=request.user)
+        if entity:
+            if entity not in {"note", "folder", "playlist"}:
+                return Response({"detail": "Invalid entity."}, status=400)
+            queryset = queryset.filter(entity=entity)
+        if record_uuid:
+            try:
+                record_uuid = UUID(record_uuid)
+            except (ValueError, TypeError):
+                return Response({"detail": "Invalid record UUID."}, status=400)
+            queryset = queryset.filter(record_uuid=record_uuid)
+        try:
+            limit = min(100, max(1, int(request.query_params.get("limit", "50"))))
+        except (TypeError, ValueError):
+            return Response({"detail": "Invalid limit."}, status=400)
+        rows = queryset.order_by("-pk")[:limit]
+        return Response({
+            "versions": [{
+                "sequence": row.pk,
+                "entity": row.entity,
+                "record_uuid": str(row.record_uuid),
+                "revision": row.revision,
+                "snapshot": row.snapshot,
+                "deleted": row.deleted,
+                "operation_id": str(row.operation_id),
+                "created_at": row.created_at.isoformat(),
+            } for row in rows]
+        })
+
+
+class PeerConflictView(PeerView):
+    def get(self, request):
+        conflicts = SyncConflict.objects.filter(
+            owner=request.user,
+            status="open",
+        ).order_by("-pk")[:100]
+        return Response({
+            "conflicts": [{
+                "id": conflict.pk,
+                "entity": conflict.entity,
+                "local_uuid": str(conflict.local_uuid),
+                "peer_uuid": str(conflict.peer_uuid) if conflict.peer_uuid else None,
+                "reason": conflict.reason,
+                "local_snapshot": conflict.local_snapshot,
+                "incoming_snapshot": conflict.incoming_snapshot,
+                "created_at": conflict.created_at.isoformat(),
+            } for conflict in conflicts]
+        })
+
+    def post(self, request, conflict_id):
+        choice = request.data.get("choice")
+        if choice not in {"local", "incoming"}:
+            return Response({"detail": "Choice must be local or incoming."}, status=400)
+        try:
+            conflict_id = int(conflict_id)
+        except (TypeError, ValueError):
+            return Response({"detail": "Invalid conflict."}, status=400)
+        with transaction.atomic():
+            conflict = SyncConflict.objects.select_for_update().filter(
+                pk=conflict_id,
+                owner=request.user,
+                status="open",
+            ).first()
+            if conflict is None:
+                return Response({"detail": "Conflict not found."}, status=404)
+            if choice == "local":
+                conflict.status = "resolved"
+                conflict.resolution = {"choice": "local"}
+                conflict.resolved_at = timezone.now()
+                conflict.save(update_fields=("status", "resolution", "resolved_at"))
+                result = {"status": "accepted", "choice": "local"}
+            else:
+                state = RecordState.objects.select_for_update().filter(
+                    owner=request.user,
+                    entity=conflict.entity,
+                    record_uuid=conflict.local_uuid,
+                ).first()
+                if state is not None:
+                    model = {
+                        "note": Note,
+                        "folder": Folder,
+                        "playlist": Playlist,
+                    }[conflict.entity]
+                    existing = model.objects.filter(
+                        user=request.user,
+                        sync_uuid=conflict.local_uuid,
+                    ).first()
+                    state.snapshot = (
+                        portable_snapshot(existing)
+                        if existing is not None
+                        else {}
+                    )
+                    state.deleted = bool(existing and existing.deleted_at is not None)
+                    state.needs_repair = False
+                    state.save(update_fields=("snapshot", "deleted", "needs_repair", "updated_at"))
+                change = {
+                    "entity": conflict.entity,
+                    "record_uuid": str(conflict.peer_uuid or conflict.local_uuid),
+                    "operation_id": str(uuid4()),
+                    "base_revision": state.revision if state is not None else None,
+                    "deleted": conflict.incoming_snapshot.get("deleted_at") is not None,
+                    "snapshot": conflict.incoming_snapshot,
+                }
+                result = apply_change(
+                    request.user,
+                    change,
+                    self.peer_id,
+                )
+                if result.get("status") != "accepted":
+                    transaction.set_rollback(True)
+                    return Response(result, status=409)
+                conflict.status = "resolved"
+                conflict.resolution = {
+                    "choice": "incoming",
+                    "operation_id": change["operation_id"],
+                }
+                conflict.resolved_at = timezone.now()
+                conflict.save(update_fields=("status", "resolution", "resolved_at"))
+            SyncHistory.objects.create(
+                owner=request.user,
+                direction="peer",
+                status="resolved",
+                plan=[{
+                    "conflict_id": conflict.pk,
+                    "choice": choice,
+                }],
+                result=result,
+            )
+        return Response(result)
 
 
 class PeerAcknowledgeView(PeerView):

@@ -56,6 +56,7 @@ import {
   jumpToPagePosition,
 } from "./pagePosition";
 import { normalizePageSourceUrl } from "./pageSource";
+import { validateImageValue } from "./imageValidation";
 export type {
   NoteBlock,
   NoteBlockType,
@@ -818,6 +819,7 @@ export function BlockEditor({
       if (
         block.type !== "screenshot" ||
         typeof block.metadata?.image !== "string" ||
+        validateImageValue(block.metadata.image) === null ||
         !block.metadata.image.startsWith("data:image/jpeg;base64,")
       ) {
         throw new Error("The captured screenshot was not a valid image.");
@@ -1411,7 +1413,7 @@ export function BlockEditor({
                 }}
               >
                 <img
-                  src={block.content}
+                    src={validateImageValue(block.content) || ""}
                   alt={block.metadata?.alt || "Note image"}
                   style={{
                     width: "100%",
@@ -1493,7 +1495,7 @@ export function BlockEditor({
               >
                 {block.metadata?.image ? (
                   <img
-                    src={block.metadata.image}
+                    src={validateImageValue(block.metadata.image) || ""}
                     alt={
                       block.metadata?.source === "page"
                         ? block.metadata.alt || "Page section screenshot"
@@ -2434,7 +2436,7 @@ export function NoteReader({
                 }}
               >
                 <img
-                  src={block.content}
+                  src={validateImageValue(block.content) || ""}
                   alt={block.metadata?.alt || "Note image"}
                   style={{
                     width: "100%",
@@ -2481,7 +2483,7 @@ export function NoteReader({
               >
                 {screenshotImage.startsWith("data:image/") ? (
                   <img
-                    src={screenshotImage}
+                    src={validateImageValue(screenshotImage) || ""}
                     alt={
                       block.metadata?.source === "page"
                         ? block.metadata.alt || "Page section screenshot"

@@ -1,5 +1,9 @@
 from django.conf import settings
-from django.http import FileResponse, HttpResponseServerError
+from django.http import FileResponse, HttpResponseServerError, JsonResponse
+
+
+def health(request):
+    return JsonResponse({"status": "ok"})
 
 
 def dashboard(request):

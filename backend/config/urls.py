@@ -18,9 +18,10 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path, re_path
 
-from .views import dashboard
+from .views import dashboard, health
 
 urlpatterns = [
+    path("api/health/", health, name="health"),
     path("admin/", admin.site.urls),
     path("api/users/", include("users.urls")),
     path("api/folders/", include("folders.urls")),

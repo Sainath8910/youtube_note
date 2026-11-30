@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
@@ -33,6 +34,11 @@ DEBUG = os.environ.get("DEBUG", "false").strip().lower() in {
     "on",
 }
 
+if DJANGO_ENV == "production" and DEBUG:
+    raise ImproperlyConfigured(
+        "DEBUG must be false when DJANGO_ENV=production."
+    )
+
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
 ALLOWED_HOSTS.extend(
     host.strip()
@@ -42,6 +48,36 @@ ALLOWED_HOSTS.extend(
     )
     if host.strip()
 )
+
+REDIS_URL = os.environ.get("REDIS_URL", "").strip()
+if DJANGO_ENV == "production":
+    if not REDIS_URL:
+        raise ImproperlyConfigured(
+            "REDIS_URL must be configured in production for shared API throttling."
+        )
+    redis_url = urlsplit(REDIS_URL)
+    if (
+        redis_url.scheme not in {"redis", "rediss"}
+        or not redis_url.hostname
+    ):
+        raise ImproperlyConfigured(
+            "REDIS_URL must use a redis:// or rediss:// URL."
+        )
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": REDIS_URL,
+            "TIMEOUT": 300,
+            "KEY_PREFIX": "youtube_note",
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "youtube-notes-local",
+        }
+    }
 
 
 # Application definition
@@ -195,6 +231,30 @@ WHITENOISE_USE_FINDERS = True
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
+SESSION_COOKIE_HTTPONLY = True
+CSRF_COOKIE_HTTPONLY = False
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+X_FRAME_OPTIONS = "DENY"
+SECURE_SSL_REDIRECT = (
+    DJANGO_ENV == "production"
+    and os.environ.get("SECURE_SSL_REDIRECT", "true").strip().lower()
+    in {"1", "true", "yes", "on"}
+)
+SECURE_HSTS_SECONDS = (
+    int(os.environ.get("SECURE_HSTS_SECONDS", "3600"))
+    if DJANGO_ENV == "production"
+    else 0
+)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
 
 
 # Email
@@ -216,7 +276,17 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "DEFAULT_THROTTLE_RATES": {
+        "transcript": os.environ.get("THROTTLE_TRANSCRIPT", "10/hour"),
+        "playlist_bulk": os.environ.get("THROTTLE_PLAYLIST_BULK", "30/hour"),
+        "sync_bridge": os.environ.get("THROTTLE_SYNC_BRIDGE", "300/hour"),
+        "profile_mutation": os.environ.get("THROTTLE_PROFILE_MUTATION", "20/hour"),
+    },
 }
+
+PLAYLIST_BULK_MAX_ITEMS = int(
+    os.environ.get("PLAYLIST_BULK_MAX_ITEMS", "100")
+)
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_JWT_AUDIENCE = os.environ.get(

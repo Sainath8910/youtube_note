@@ -104,6 +104,14 @@ npm run build
 
 In Chrome, open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select `extension/dist`. Set `VITE_DJANGO_API_ORIGIN` in `extension/.env.local` to your backend URL (for example, `http://localhost:8000`) before building. The dashboard web build and the Chrome extension build are separate; use `npm run build:web` for the Django-hosted dashboard and `npm run build` for the browser extension.
 
+## Security and deployment configuration
+
+Production HTTPS redirect and HSTS are configurable in `backend/.env`. Render deployments should set `DJANGO_ENV=production`, `SECURE_SSL_REDIRECT=true`, and `RENDER_EXTERNAL_HOSTNAME` to the public Render hostname. Django uses `X-Forwarded-Proto` for reverse-proxy HTTPS detection. HSTS starts at 1 hour and does not include subdomains or preload; increase it only after verifying HTTPS for the complete deployment domain.
+
+CSRF trusted origins should contain only exact HTTPS origins that perform browser-mutating requests. DRF throttling is enabled for transcript retrieval, playlist bulk writes, sync bridge operations, and profile mutations. These limits are application-level protection and are not a substitute for infrastructure or CDN/WAF abuse controls.
+
+Production deployments must set `REDIS_URL` to a shared Redis-compatible cache. Django refuses unsafe production startup without Redis, while development and test environments use a local in-memory cache. Redis throttling state is shared across Gunicorn workers.
+
 ## AI version
 
 To explore the AI version of this project, visit [youtube_note_extension](https://github.com/Sainath8910/youtube_note_extension). It builds on the note-taking workflow with features including:

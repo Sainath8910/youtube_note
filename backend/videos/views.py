@@ -1,7 +1,9 @@
 import logging
 import re
+from datetime import timedelta
 
 from django.db.models import Count, Max, Q
+from django.db import transaction
 from django.db.models.functions import Coalesce, Greatest, Lower
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -9,6 +11,7 @@ from rest_framework import status
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from config.throttles import TranscriptRetrievalThrottle
 
 from notes.models import Note
 from notes.serializers import NoteSerializer
@@ -224,6 +227,7 @@ class VideoDetailView(APIView):
 
 
 class TranscriptView(APIView):
+    throttle_classes = [TranscriptRetrievalThrottle]
     def get(self, request, youtube_id):
         if not _YOUTUBE_ID_PATTERN.fullmatch(youtube_id):
             return Response(
@@ -243,13 +247,26 @@ class TranscriptView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        video, _ = Video.objects.get_or_create(youtube_id=youtube_id)
-
-        if video.transcript_status == Video.TranscriptStatus.READY:
-            return self._response(video)
-
-        video.transcript_status = Video.TranscriptStatus.FETCHING
-        video.save(update_fields=["transcript_status", "updated_at"])
+        stale_before = timezone.now() - timedelta(minutes=5)
+        with transaction.atomic():
+            video, _ = Video.objects.select_for_update().get_or_create(
+                youtube_id=youtube_id
+            )
+            if video.transcript_status == Video.TranscriptStatus.READY:
+                return self._response(video)
+            if video.transcript_status == Video.TranscriptStatus.FETCHING:
+                if video.updated_at > stale_before:
+                    return Response(
+                        {
+                            "youtube_id": video.youtube_id,
+                            "transcript_status": Video.TranscriptStatus.FETCHING,
+                            "detail": "Transcript retrieval is already in progress.",
+                        },
+                        status=status.HTTP_202_ACCEPTED,
+                    )
+            video.transcript_status = Video.TranscriptStatus.FETCHING
+            video.save(update_fields=["transcript_status", "updated_at"])
+            claim_updated_at = video.updated_at
 
         try:
             transcript = fetch_youtube_transcript(youtube_id)
@@ -258,12 +275,14 @@ class TranscriptView(APIView):
                 video,
                 str(error),
                 status.HTTP_404_NOT_FOUND,
+                claim_updated_at,
             )
         except TranscriptRetrievalError as error:
             return self._failed_response(
                 video,
                 str(error),
                 status.HTTP_502_BAD_GATEWAY,
+                claim_updated_at,
             )
         except Exception:
             logger.exception(
@@ -274,21 +293,27 @@ class TranscriptView(APIView):
                 video,
                 "Transcript retrieval failed.",
                 status.HTTP_502_BAD_GATEWAY,
+                claim_updated_at,
             )
 
-        video.transcript = transcript["segments"]
-        video.transcript_language = transcript["language"]
-        video.transcript_fetched_at = timezone.now()
-        video.transcript_status = Video.TranscriptStatus.READY
-        video.save(
-            update_fields=[
-                "transcript",
-                "transcript_language",
-                "transcript_fetched_at",
-                "transcript_status",
-                "updated_at",
-            ]
+        finalized = Video.objects.filter(
+            pk=video.pk,
+            transcript_status=Video.TranscriptStatus.FETCHING,
+            updated_at=claim_updated_at,
+        ).update(
+            transcript=transcript["segments"],
+            transcript_language=transcript["language"],
+            transcript_fetched_at=timezone.now(),
+            transcript_status=Video.TranscriptStatus.READY,
+            updated_at=timezone.now(),
         )
+        if not finalized:
+            video.refresh_from_db()
+            return self._response(
+                video,
+                status.HTTP_409_CONFLICT,
+            )
+        video.refresh_from_db()
         return self._response(video)
 
     @staticmethod
@@ -311,9 +336,26 @@ class TranscriptView(APIView):
         )
 
     @classmethod
-    def _failed_response(cls, video, message, response_status):
-        video.transcript_status = Video.TranscriptStatus.FAILED
-        video.save(update_fields=["transcript_status", "updated_at"])
+    def _failed_response(cls, video, message, response_status, claim_updated_at=None):
+        if claim_updated_at is not None:
+            finalized = Video.objects.filter(
+                pk=video.pk,
+                transcript_status=Video.TranscriptStatus.FETCHING,
+                updated_at=claim_updated_at,
+            ).update(
+                transcript_status=Video.TranscriptStatus.FAILED,
+                updated_at=timezone.now(),
+            )
+            if not finalized:
+                video.refresh_from_db()
+                return cls._response(
+                    video,
+                    status.HTTP_409_CONFLICT,
+                )
+            video.transcript_status = Video.TranscriptStatus.FAILED
+        else:
+            video.transcript_status = Video.TranscriptStatus.FAILED
+            video.save(update_fields=["transcript_status", "updated_at"])
         return Response(
             {
                 "youtube_id": video.youtube_id,

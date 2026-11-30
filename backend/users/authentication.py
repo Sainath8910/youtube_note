@@ -115,7 +115,7 @@ class SupabaseJWTAuthentication(BaseAuthentication):
 
         parts = authorization.split()
         if len(parts) != 2 or parts[0].lower() != "bearer":
-            if parts and parts[0].lower() == "bearer":
+            if parts:
                 raise AuthenticationFailed("Invalid bearer token.")
             return None
 

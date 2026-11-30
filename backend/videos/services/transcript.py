@@ -1,6 +1,7 @@
 import math
 from numbers import Real
 
+import requests
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import (
     CouldNotRetrieveTranscript,
@@ -21,8 +22,18 @@ class TranscriptRetrievalError(Exception):
     """Raised when YouTube cannot return a valid transcript."""
 
 
+class _TimeoutSession(requests.Session):
+    def __init__(self, timeout_seconds):
+        super().__init__()
+        self.timeout_seconds = timeout_seconds
+
+    def request(self, *args, **kwargs):
+        kwargs.setdefault("timeout", self.timeout_seconds)
+        return super().request(*args, **kwargs)
+
+
 def fetch_youtube_transcript(youtube_id: str) -> dict:
-    api = YouTubeTranscriptApi()
+    api = YouTubeTranscriptApi(http_client=_TimeoutSession(timeout_seconds=15))
 
     try:
         available_transcripts = list(api.list(youtube_id))
@@ -73,6 +84,10 @@ def fetch_youtube_transcript(youtube_id: str) -> dict:
         )
 
     segments = []
+    total_chars = 0
+    max_segments = 5000
+    max_segment_text_chars = 20_000
+    max_total_chars = 1_000_000
     for snippet in snippets:
         text = getattr(snippet, "text", None)
         start = getattr(snippet, "start", None)
@@ -89,6 +104,19 @@ def fetch_youtube_transcript(youtube_id: str) -> dict:
         ):
             raise TranscriptRetrievalError(
                 "YouTube returned an invalid transcript segment."
+            )
+        if len(text) > max_segment_text_chars:
+            raise TranscriptRetrievalError(
+                "YouTube returned an oversized transcript segment."
+            )
+        if len(segments) >= max_segments:
+            raise TranscriptRetrievalError(
+                "YouTube returned too many transcript segments."
+            )
+        total_chars += len(text)
+        if total_chars > max_total_chars:
+            raise TranscriptRetrievalError(
+                "YouTube returned an oversized transcript."
             )
 
         segments.append(

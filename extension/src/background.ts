@@ -547,6 +547,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  if (sender.id !== chrome.runtime.id) {
+    sendResponse({
+      success: false,
+      status: 403,
+      data: { detail: "This extension request is not allowed." },
+    });
+    return true;
+  }
+
   if (isRecord(message) && message.type === "OPEN_DASHBOARD") {
     const senderUrl = parseSenderUrl(sender.url);
     const isYouTubeWatch =
@@ -1169,12 +1178,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
    * --------------------------------------------------
    */
   if (message.type === "GET_VIDEO_CONTEXT") {
-    const videoId = message.videoId;
-
-    if (!videoId) {
+    const videoId =
+      typeof message.videoId === "string" ? message.videoId.trim() : "";
+    if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
       sendResponse({
         success: false,
-        error: "Video ID is missing.",
+        status: 400,
+        error: "A valid YouTube video ID is required.",
       });
 
       return;
@@ -1472,7 +1482,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     const note = message.data;
 
-    if (!noteId) {
+    if (
+      typeof noteId !== "number" ||
+      !Number.isSafeInteger(noteId) ||
+      noteId < 1
+    ) {
       sendResponse({
         success: false,
         error: "Note ID is missing.",
@@ -1530,7 +1544,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "DELETE_NOTE") {
     const noteId = message.noteId;
 
-    if (!noteId) {
+    if (
+      typeof noteId !== "number" ||
+      !Number.isSafeInteger(noteId) ||
+      noteId < 1
+    ) {
       sendResponse({
         success: false,
         error: "Note ID is missing.",
@@ -1578,4 +1596,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     return true;
   }
+
+  sendResponse({
+    success: false,
+    status: 400,
+    data: { detail: "The extension message type is invalid." },
+  });
 });

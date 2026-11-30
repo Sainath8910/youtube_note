@@ -1,4 +1,5 @@
 import uuid
+from django.conf import settings
 
 from django.db import transaction
 from django.db.models import Count, Max, Prefetch, Q
@@ -8,6 +9,7 @@ from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from config.throttles import PlaylistBulkThrottle
 
 from videos.models import Video
 
@@ -147,16 +149,35 @@ class PlaylistDetailView(APIView):
 
 class PlaylistVideoListCreateView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_classes = [PlaylistBulkThrottle]
 
     @transaction.atomic
     def post(self, request, pk):
-        playlist = get_object_or_404(_playlists(request.user), pk=pk)
+        playlist = get_object_or_404(
+            _playlists(request.user).select_for_update(),
+            pk=pk,
+        )
         videos = request.data.get("videos")
         if videos is not None:
             if not isinstance(videos, list) or not videos:
                 return Response({"videos": "Provide a non-empty list of videos."}, status=400)
             if any(not isinstance(item, dict) for item in videos):
                 return Response({"videos": "Each playlist video must be an object."}, status=400)
+            if len(videos) > settings.PLAYLIST_BULK_MAX_ITEMS:
+                return Response(
+                    {"videos": f"Bulk requests cannot contain more than {settings.PLAYLIST_BULK_MAX_ITEMS} videos."},
+                    status=400,
+                )
+            youtube_ids = [
+                item.get("youtube_id")
+                for item in videos
+                if isinstance(item, dict)
+            ]
+            if len(youtube_ids) != len(set(youtube_ids)):
+                return Response(
+                    {"videos": "Duplicate YouTube IDs are not allowed within a single batch."},
+                    status=400,
+                )
             serializers = []
             for item in videos:
                 serializer = AddPlaylistVideoSerializer(data=item)
@@ -197,8 +218,12 @@ class PlaylistVideoListCreateView(APIView):
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
 
+    @transaction.atomic
     def delete(self, request, pk, youtube_id):
-        playlist = get_object_or_404(_playlists(request.user), pk=pk)
+        playlist = get_object_or_404(
+            _playlists(request.user).select_for_update(),
+            pk=pk,
+        )
         membership = PlaylistVideo.objects.filter(
             playlist=playlist,
             video__youtube_id=youtube_id,

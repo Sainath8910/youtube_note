@@ -20,6 +20,7 @@ import {
   type NoteBlock,
   type VideoNote,
 } from "./noteDocument";
+import { validateImageValue } from "./imageValidation";
 
 type WordContent = Paragraph | Table;
 type EmbeddedImageType = "png" | "jpg" | "gif" | "bmp";
@@ -44,7 +45,9 @@ function blockImage(block: NoteBlock): string {
 }
 
 async function createEmbeddedImage(value: string): Promise<ImageRun | null> {
-  const match = value.match(
+  const validImage = validateImageValue(value);
+  if (!validImage) return null;
+  const match = validImage.match(
     /^data:image\/(png|jpe?g|gif|bmp);base64,([A-Za-z0-9+/=\s]+)$/i,
   );
   if (!match || typeof createImageBitmap !== "function") return null;

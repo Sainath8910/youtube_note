@@ -1,8 +1,7 @@
-from urllib.parse import urlsplit
-
 from rest_framework import serializers
 
 from .models import Note
+from .validation import validate_external_url, validate_rich_document
 from folders.models import Folder
 from videos.models import Video
 
@@ -122,66 +121,37 @@ class NoteSerializer(serializers.ModelSerializer):
         return list(folder_paths[note.folder_id])
 
     def validate_document(self, value):
-        if not isinstance(value, dict):
-            raise serializers.ValidationError(
-                "Document must be an object."
-            )
-
-        version = value.get("version")
-        blocks = value.get("blocks")
-
-        if version != 1:
-            raise serializers.ValidationError(
-                "Document version must be 1."
-            )
-
-        if not isinstance(blocks, list):
-            raise serializers.ValidationError(
-                "Document blocks must be a list."
-            )
-
-        for index, block in enumerate(blocks):
-            if not isinstance(block, dict):
-                raise serializers.ValidationError(
-                    f"Block {index} must be an object."
-                )
-
-            if not block.get("id"):
-                raise serializers.ValidationError(
-                    f"Block {index} is missing an id."
-                )
-
-            if not block.get("type"):
-                raise serializers.ValidationError(
-                    f"Block {index} is missing a type."
-                )
-
-            if "content" not in block:
-                raise serializers.ValidationError(
-                    f"Block {index} is missing content."
-                )
-
-        return value
+        try:
+            return validate_rich_document(value)
+        except serializers.ValidationError as error:
+            raise serializers.ValidationError({"document": error.detail}) from None
 
     def validate_source_url(self, value):
         if not value:
             return value
-        parts = urlsplit(value)
-        if (
-            parts.scheme not in {"http", "https"}
-            or not parts.hostname
-            or parts.username is not None
-            or parts.password is not None
-        ):
-            raise serializers.ValidationError(
-                "Source URL must be a public HTTP or HTTPS page URL."
-            )
-        return value
+        return validate_external_url(value, "Source URL")
 
     def validate(self, attrs):
-        note_type = attrs.get("note_type")
-        video = attrs.get("video")
-        timestamp_seconds = attrs.get("timestamp_seconds")
+        if self.instance is None:
+            note_type = attrs.get("note_type")
+            video = attrs.get("video")
+            timestamp_seconds = attrs.get("timestamp_seconds")
+            document = attrs.get("document", {"version": 1, "blocks": []})
+            allow_legacy_document = False
+        else:
+            note_type = attrs.get("note_type", self.instance.note_type)
+            video = attrs.get("video", self.instance.video)
+            timestamp_seconds = attrs.get(
+                "timestamp_seconds",
+                self.instance.timestamp_seconds,
+            )
+            document = attrs.get("document", self.instance.document)
+            allow_legacy_document = (
+                "document" not in attrs
+                and document in ({}, None)
+            )
+
+        validate_rich_document(document, allow_legacy=allow_legacy_document)
 
         if note_type == Note.NoteType.VIDEO:
             if video is None:
@@ -201,5 +171,14 @@ class NoteSerializer(serializers.ModelSerializer):
                         "Standalone notes cannot have a timestamp."
                     )
                 })
+        else:
+            raise serializers.ValidationError({
+                "note_type": "Note type must be VIDEO or STANDALONE.",
+            })
+
+        if note_type == Note.NoteType.VIDEO and timestamp_seconds is not None and not isinstance(timestamp_seconds, int):
+            raise serializers.ValidationError({
+                "timestamp_seconds": "Video note timestamps must be whole seconds.",
+            })
 
         return attrs

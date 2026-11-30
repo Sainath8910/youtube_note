@@ -12,13 +12,41 @@ from .serializers import FolderDetailSerializer, FolderSerializer
 from notes.trash import trash_folder
 
 
+def _live_folder_ids(user):
+    folders = {
+        folder["id"]: folder
+        for folder in Folder.objects.filter(
+            user=user,
+            deleted_at__isnull=True,
+        ).values("id", "parent_id")
+    }
+    live_ids = set()
+    for folder_id in folders:
+        visited = set()
+        current_id = folder_id
+        while current_id is not None:
+            if current_id in visited:
+                break
+            visited.add(current_id)
+            folder = folders.get(current_id)
+            if folder is None:
+                break
+            if folder["parent_id"] is None:
+                live_ids.add(folder_id)
+            current_id = folder["parent_id"]
+    return live_ids
+
+
 class FolderListCreateView(generics.ListCreateAPIView):
     serializer_class = FolderSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        live_folder_ids = _live_folder_ids(self.request.user)
         folders = Folder.objects.filter(
             user=self.request.user, deleted_at__isnull=True
+        ).filter(
+            pk__in=live_folder_ids
         )
         if "parent" not in self.request.query_params:
             return folders.order_by("name", "id")
@@ -53,10 +81,12 @@ class FolderSearchView(APIView):
         if not query:
             return Response({"results": []})
 
+        live_folder_ids = _live_folder_ids(request.user)
         matching_folders = Folder.objects.filter(
             user=request.user,
             name__icontains=query,
             deleted_at__isnull=True,
+            pk__in=live_folder_ids,
         )
         folders = {
             folder["id"]: folder
@@ -118,8 +148,11 @@ class FolderDetailView(generics.RetrieveAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        live_folder_ids = _live_folder_ids(self.request.user)
         return Folder.objects.filter(
             user=self.request.user, deleted_at__isnull=True
+        ).filter(
+            pk__in=live_folder_ids
         )
 
     def patch(self, request, *args, **kwargs):
@@ -149,6 +182,7 @@ class FolderNotesListView(generics.ListAPIView):
             pk=folder_id,
             user=self.request.user,
             deleted_at__isnull=True,
+            pk__in=_live_folder_ids(self.request.user),
         ).exists():
             raise NotFound("Folder not found.")
 

@@ -49,6 +49,7 @@ import {
   type NoteDocument,
   type VideoNote,
 } from "./noteDocument";
+import { validateImageValue } from "./imageValidation";
 import {
   createVideoDashboardNote,
   createStandaloneDashboardNote,
@@ -2194,8 +2195,10 @@ async function downloadNoteAsPdf(note: DashboardNote): Promise<void> {
     addText(label, { size: 9, style: "bold", color: [92, 106, 122] });
   };
   const addImage = (image: string, caption: string, linkUrl?: string | null) => {
-    if (/^data:image\/(?:png|jpe?g);base64,/i.test(image)) {
-      const properties = pdf.getImageProperties(image);
+    const validImage = validateImageValue(image);
+    if (validImage?.startsWith("data:image/")) {
+      if (!/^data:image\/(?:png|jpe?g);base64,/i.test(validImage)) return;
+      const properties = pdf.getImageProperties(validImage);
       const maxImageWidth = Math.min(maxWidth, 440);
       const maxImageHeight = 330;
       const scale = Math.min(
@@ -2207,7 +2210,7 @@ async function downloadNoteAsPdf(note: DashboardNote): Promise<void> {
       const height = properties.height * scale;
       ensureSpace(height + 24);
       pdf.addImage(
-        image,
+        validImage,
         properties.fileType,
         margin,
         y,
@@ -3337,8 +3340,7 @@ function safeExternalHttpUrl(value?: string): string | null {
 }
 
 function safeNoteImageUrl(value: string): string | null {
-  if (value.startsWith("data:image/")) return value;
-  return safeExternalHttpUrl(value);
+  return validateImageValue(value);
 }
 
 function formatNoteDate(value?: string): string | null {

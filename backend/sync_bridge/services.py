@@ -4,7 +4,7 @@ import re
 import uuid
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone as datetime_timezone
+from datetime import datetime
 from urllib.parse import urlsplit
 
 from django.db import transaction
@@ -14,6 +14,8 @@ from django.utils import timezone
 from folders.models import Folder
 from notes.models import Note
 from notes.trash import TRASH_RETENTION
+from notes.validation import validate_rich_document
+from rest_framework.exceptions import ValidationError
 from playlists.models import Playlist, PlaylistVideo
 from videos.models import Video, ViewingSession
 
@@ -358,8 +360,13 @@ def _record_model(entity):
 def _parse_time(value):
     if not value:
         return None
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return timezone.make_aware(parsed, datetime_timezone.utc) if timezone.is_naive(parsed) else parsed
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return None if timezone.is_naive(parsed) else parsed
 
 
 def _apply_video_snapshot(owner, youtube_id, video_data, session_data):
@@ -547,6 +554,10 @@ def apply_change(owner, change, peer_installation):
     snapshot = change.get("snapshot") or {}
     if not isinstance(snapshot, dict):
         return {"status": "invalid", "reason": "invalid_snapshot"}
+    if change.get("deleted") and snapshot.get("deleted_at") is not None:
+        tombstone_time = _parse_time(snapshot.get("deleted_at"))
+        if tombstone_time is None:
+            return {"status": "invalid", "reason": "invalid_deleted_at"}
     incoming_deleted_at = _parse_time(snapshot.get("deleted_at")) or timezone.now()
     expired_tombstone = (
         bool(change.get("deleted"))
@@ -574,7 +585,9 @@ def apply_change(owner, change, peer_installation):
                 if entity == "folder":
                     parent_uuid = snapshot.get("parent_sync_uuid")
                     parent = Folder.objects.get(
-                        user=owner, sync_uuid=uuid.UUID(parent_uuid)
+                        user=owner,
+                        sync_uuid=uuid.UUID(parent_uuid),
+                        deleted_at__isnull=True,
                     ) if parent_uuid else None
                     ancestor = parent
                     while ancestor is not None:
@@ -714,6 +727,10 @@ def apply_change(owner, change, peer_installation):
                         or len(source_title) > 500
                     ):
                         raise ValueError("invalid_note_snapshot")
+                    try:
+                        validate_rich_document(doc, allow_legacy=True)
+                    except ValidationError:
+                        raise ValueError("invalid_note_snapshot") from None
                     if note_type not in {Note.NoteType.VIDEO, Note.NoteType.STANDALONE}:
                         raise ValueError("invalid_note_type")
                     folder_uuid = snapshot.get("folder_sync_uuid")

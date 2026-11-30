@@ -176,7 +176,7 @@ def permanently_delete_trash(user, entity, pk):
     else:
         items = [item]
 
-    from sync_bridge.services import portable_snapshot, write_change
+    from sync_bridge.services import portable_snapshot, suppress_tracking, write_change
 
     for row in items:
         if entity == "folder":
@@ -193,6 +193,10 @@ def permanently_delete_trash(user, entity, pk):
                     snapshot,
                     deleted=note.deleted_at is not None,
                 )
+                if note.deleted_at is None:
+                    note.folder = None
+                    with suppress_tracking():
+                        note.save(update_fields=("folder", "updated_at"))
 
         write_change(
             row.user,
