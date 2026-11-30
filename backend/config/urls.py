@@ -27,7 +27,6 @@ urlpatterns = [
     path("api/notes/", include("notes.urls")),
     path("api/videos/", include("videos.urls")),
     path("api/playlists/", include("playlists.urls")),
-    path("api/playlists/", include("playlists.urls")),
     path("api/sync/v1/", include("sync_bridge.urls")),
     path("", dashboard, name="dashboard"),
     re_path(

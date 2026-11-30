@@ -773,7 +773,6 @@ function VideoNotesPanel({
                 >
                   {note.title || "Untitled note"}
                 </button>
-                <p>{note.content || "No text preview available."}</p>
                 <div className="video-note-metadata">
                   {note.folder_path?.length ? (
                     <span>{note.folder_path.map((folder) => folder.name).join(" / ")}</span>

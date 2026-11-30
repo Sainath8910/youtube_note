@@ -3459,6 +3459,12 @@ function NoteRows({
                 {typeof note.video === "number" && (
                   <span className="note-video-label">Video note</span>
                 )}
+                {urlNote && (
+                  <span className="note-video-label">Web Resource</span>
+                )}
+                {note.note_type === "STANDALONE" && !urlNote && (
+                  <span className="note-video-label">Standalone note</span>
+                )}
                 {typeof note.video === "number" &&
                   typeof note.timestamp_seconds === "number" &&
                   note.timestamp_seconds >= 0 && (
