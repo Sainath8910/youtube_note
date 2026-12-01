@@ -4,6 +4,8 @@
 
 YouTube Notes is a learning workspace for capturing and organizing notes while watching YouTube videos or reading web pages. This is the **non-AI version** of the project: it helps you collect and revisit learning material without AI-generated answers or summaries.
 
+**Current browser extension:** 0.1.0
+
 ## Why this application?
 
 Useful ideas from a video or article are easy to lose: notes end up in separate documents, timestamps are forgotten, and it can be difficult to find the original source later. YouTube Notes keeps notes connected to the content they came from and gives you one place to organize and revisit them.
@@ -17,6 +19,10 @@ The Chrome extension adds a sidebar to YouTube watch pages and supported web pag
 - **YouTube notes:** Create and manage notes connected to a video, including timestamped notes.
 - **Web-page notes:** Save notes against a page URL and browse them by website and URL path.
 - **Rich note content:** Keep structured content such as headings, lists, checklists, tables, code, images, links, screenshots, and page positions.
+- **Standalone notes:** Capture page-free notes and organize them alongside notes from videos and web pages.
+- **Pinning and search:** Pin important notes and search notes, folders, videos, and sources from the dashboard.
+- **Note exports:** Download a note as HTML, PDF, or DOCX.
+- **Video and page screenshots:** Insert screenshots from the current YouTube player or a captured page section into a rich note.
 - **Video library:** Browse saved videos, view transcript availability, and sort or filter your collection.
 - **Transcripts:** Fetch and read available YouTube transcripts, copy transcript text, and view it alongside video notes.
 - **Local transcript translation:** Translate transcripts in supported recent Chrome or Edge browsers using the browser's on-device translation capability. No translation API key is required.
@@ -24,6 +30,7 @@ The Chrome extension adds a sidebar to YouTube watch pages and supported web pag
 - **Search and organization:** Find notes and videos in the dashboard and browse web notes by source.
 - **Trash and recovery:** Restore deleted notes, folders, and playlists within the 30-day retention period, or permanently delete them.
 - **Account management:** Sign in with email or Google through Supabase, reset or change your password, and manage your username.
+- **Optional AI workspace sync:** The Notes Sync Bridge can synchronize selected notes, folders, playlists, and videos with the AI version when both installations are configured.
 
 ## Technologies
 

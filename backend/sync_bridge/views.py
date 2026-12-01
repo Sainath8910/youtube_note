@@ -22,6 +22,7 @@ from .models import (
     RecordState,
     SyncConflict,
     SyncHistory,
+    SyncOperation,
 )
 from .services import (
     apply_change,
@@ -140,15 +141,48 @@ class PeerApplyView(PeerView):
         if not isinstance(changes, list) or not 1 <= len(changes) <= 50:
             return Response({"detail": "changes must contain 1 to 50 items."}, status=400)
         results = []
+        rolled_back_conflicts = []
         batch_rejected = False
         try:
             with transaction.atomic():
-                results = [
-                    apply_change(request.user, item, self.peer_id)
-                    if isinstance(item, dict)
-                    else {"status": "invalid", "reason": "invalid_change"}
-                    for item in changes
-                ]
+                for index, item in enumerate(changes):
+                    result = (
+                        apply_change(request.user, item, self.peer_id)
+                        if isinstance(item, dict)
+                        else {"status": "invalid", "reason": "invalid_change"}
+                    )
+                    results.append(result)
+                    if (
+                        result.get("status") != "conflict"
+                        or result.get("conflict_id") is None
+                        or not isinstance(item, dict)
+                    ):
+                        continue
+                    try:
+                        operation_id = UUID(item["operation_id"])
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    conflict = SyncConflict.objects.filter(
+                        owner=request.user,
+                        pk=result["conflict_id"],
+                    ).first()
+                    operation = SyncOperation.objects.filter(
+                        owner=request.user,
+                        operation_id=operation_id,
+                    ).first()
+                    if conflict is not None and operation is not None:
+                        rolled_back_conflicts.append({
+                            "index": index,
+                            "entity": conflict.entity,
+                            "local_uuid": conflict.local_uuid,
+                            "peer_uuid": conflict.peer_uuid,
+                            "reason": conflict.reason,
+                            "local_snapshot": conflict.local_snapshot,
+                            "incoming_snapshot": conflict.incoming_snapshot,
+                            "operation_id": operation.operation_id,
+                            "request_hash": operation.request_hash,
+                            "response": dict(result),
+                        })
                 if any(
                     result.get("status") in {"invalid", "conflict"}
                     for result in results
@@ -156,7 +190,60 @@ class PeerApplyView(PeerView):
                     batch_rejected = True
                     raise IntegrityError("Sync batch rejected.")
         except IntegrityError:
-            pass
+            batch_rejected = True
+            results = [
+                (
+                    result
+                    if result.get("status") in {"invalid", "conflict"}
+                    else {"status": "rejected", "reason": "batch_rollback"}
+                )
+                for result in results
+            ]
+            if len(results) < len(changes):
+                results.extend(
+                    {"status": "rejected", "reason": "batch_rollback"}
+                    for _ in changes[len(results):]
+                )
+            if rolled_back_conflicts:
+                with transaction.atomic():
+                    type(request.user)._base_manager.select_for_update().get(
+                        pk=request.user.pk
+                    )
+                    for pending in rolled_back_conflicts:
+                        operation = SyncOperation.objects.filter(
+                            owner=request.user,
+                            operation_id=pending["operation_id"],
+                        ).first()
+                        if operation is not None:
+                            if operation.request_hash == pending["request_hash"]:
+                                results[pending["index"]] = operation.response
+                            else:
+                                results[pending["index"]] = {
+                                    "status": "conflict",
+                                    "reason": "idempotency_key_reused",
+                                }
+                            continue
+                        conflict, _ = SyncConflict.objects.get_or_create(
+                            owner=request.user,
+                            entity=pending["entity"],
+                            local_uuid=pending["local_uuid"],
+                            peer_uuid=pending["peer_uuid"],
+                            reason=pending["reason"],
+                            status="open",
+                            defaults={
+                                "local_snapshot": pending["local_snapshot"],
+                                "incoming_snapshot": pending["incoming_snapshot"],
+                            },
+                        )
+                        conflict_response = dict(pending["response"])
+                        conflict_response["conflict_id"] = conflict.pk
+                        SyncOperation.objects.create(
+                            owner=request.user,
+                            operation_id=pending["operation_id"],
+                            request_hash=pending["request_hash"],
+                            response=conflict_response,
+                        )
+                        results[pending["index"]] = conflict_response
         return Response({
             "results": results,
             "batch_status": "rejected" if batch_rejected else "accepted",
@@ -300,6 +387,9 @@ class PeerConflictView(PeerView):
         except (TypeError, ValueError):
             return Response({"detail": "Invalid conflict."}, status=400)
         with transaction.atomic():
+            type(request.user)._base_manager.select_for_update().get(
+                pk=request.user.pk
+            )
             conflict = SyncConflict.objects.select_for_update().filter(
                 pk=conflict_id,
                 owner=request.user,
@@ -383,11 +473,15 @@ class PeerAcknowledgeView(PeerView):
             return Response({"detail": "Invalid acknowledgment."}, status=400)
         if entity not in {"note", "folder", "playlist"} or revision < 0:
             return Response({"detail": "Invalid acknowledgment."}, status=400)
-        state = RecordState.objects.filter(
-            owner=request.user, entity=entity, record_uuid=record_uuid
-        ).first()
-        if state is None:
-            return Response({"detail": "Record not found."}, status=404)
-        state.peer_revision = max(state.peer_revision or 0, revision)
-        state.save(update_fields=["peer_revision", "updated_at"])
+        with transaction.atomic():
+            type(request.user)._base_manager.select_for_update().get(
+                pk=request.user.pk
+            )
+            state = RecordState.objects.select_for_update().filter(
+                owner=request.user, entity=entity, record_uuid=record_uuid
+            ).first()
+            if state is None:
+                return Response({"detail": "Record not found."}, status=404)
+            state.peer_revision = max(state.peer_revision or 0, revision)
+            state.save(update_fields=["peer_revision", "updated_at"])
         return Response({"status": "acknowledged"})

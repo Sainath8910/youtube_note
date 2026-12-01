@@ -734,30 +734,49 @@ def apply_change(owner, change, peer_installation):
                     if note_type not in {Note.NoteType.VIDEO, Note.NoteType.STANDALONE}:
                         raise ValueError("invalid_note_type")
                     folder_uuid = snapshot.get("folder_sync_uuid")
-                    folder = Folder.objects.get(
-                        user=owner, sync_uuid=uuid.UUID(folder_uuid)
-                    ) if folder_uuid else None
+                    folder = None
                     video_id = snapshot.get("video_youtube_id")
-                    video = None
                     if video_id:
                         if not isinstance(video_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
                             raise ValueError("invalid_youtube_id")
-                        video = _apply_video_snapshot(
-                            owner, video_id, snapshot.get("video_snapshot"),
-                            snapshot.get("viewing_session"),
-                        )
                     timestamp = snapshot.get("timestamp_seconds")
                     if timestamp is not None and (
                         not isinstance(timestamp, int) or isinstance(timestamp, bool)
                         or timestamp < 0
                     ):
                         raise ValueError("invalid_timestamp")
-                    if note_type == Note.NoteType.VIDEO and video is None:
+                    if note_type == Note.NoteType.VIDEO and not video_id:
                         raise ValueError("video_note_requires_video")
                     if note_type == Note.NoteType.STANDALONE and (
-                        video is not None or timestamp is not None
+                        video_id or timestamp is not None
                     ):
                         raise ValueError("standalone_note_has_video_or_timestamp")
+                    if folder_uuid is not None:
+                        if not isinstance(folder_uuid, str):
+                            raise ValueError("invalid_folder_reference")
+                        folder_uuid = uuid.UUID(folder_uuid)
+                        folder = Folder.objects.select_related("parent").get(
+                            user=owner,
+                            sync_uuid=folder_uuid,
+                            deleted_at__isnull=True,
+                        )
+                        ancestor = folder
+                        ancestor_ids = set()
+                        while ancestor is not None:
+                            if (
+                                ancestor.pk in ancestor_ids
+                                or ancestor.user_id != owner.pk
+                                or ancestor.deleted_at is not None
+                            ):
+                                raise Folder.DoesNotExist
+                            ancestor_ids.add(ancestor.pk)
+                            ancestor = ancestor.parent
+                    video = None
+                    if video_id:
+                        video = _apply_video_snapshot(
+                            owner, video_id, snapshot.get("video_snapshot"),
+                            snapshot.get("viewing_session"),
+                        )
                     record, _ = Note.objects.update_or_create(
                         user=owner, sync_uuid=local_uuid,
                         defaults={
