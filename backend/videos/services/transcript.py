@@ -84,10 +84,7 @@ def fetch_youtube_transcript(youtube_id: str) -> dict:
         )
 
     segments = []
-    total_chars = 0
-    max_segments = 5000
     max_segment_text_chars = 20_000
-    max_total_chars = 1_000_000
     for snippet in snippets:
         text = getattr(snippet, "text", None)
         start = getattr(snippet, "start", None)
@@ -109,16 +106,6 @@ def fetch_youtube_transcript(youtube_id: str) -> dict:
             raise TranscriptRetrievalError(
                 "YouTube returned an oversized transcript segment."
             )
-        if len(segments) >= max_segments:
-            raise TranscriptRetrievalError(
-                "YouTube returned too many transcript segments."
-            )
-        total_chars += len(text)
-        if total_chars > max_total_chars:
-            raise TranscriptRetrievalError(
-                "YouTube returned an oversized transcript."
-            )
-
         segments.append(
             {
                 "text": text,

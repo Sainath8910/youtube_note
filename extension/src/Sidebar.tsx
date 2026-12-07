@@ -126,6 +126,124 @@ const SIDEBAR_WIDTH = 390;
 const SIDEBAR_HEIGHT_MARGIN = 30;
 const MINIMIZED_SIZE = 46;
 
+function ImagePreview({
+  src,
+  alt,
+  imageStyle,
+}: {
+  src: string;
+  alt: string;
+  imageStyle: CSSProperties;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const trigger = triggerRef.current;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        closeButtonRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    closeButtonRef.current?.focus();
+
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      trigger?.focus();
+    };
+  }, [isOpen]);
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={`View larger image: ${alt}`}
+        onClick={() => setIsOpen(true)}
+        style={{
+          display: "block",
+          width: "100%",
+          margin: 0,
+          padding: 0,
+          border: 0,
+          background: "transparent",
+          cursor: "zoom-in",
+          textAlign: "left",
+        }}
+      >
+        <img src={src} alt={alt} style={imageStyle} />
+      </button>
+      {isOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Image preview: ${alt}`}
+          onClick={() => setIsOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 2147483647,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+            background: "rgba(2, 6, 23, 0.92)",
+            cursor: "zoom-out",
+          }}
+        >
+          <button
+            ref={closeButtonRef}
+            type="button"
+            aria-label="Close image preview"
+            onClick={() => setIsOpen(false)}
+            style={{
+              position: "absolute",
+              top: 16,
+              right: 16,
+              width: 42,
+              height: 42,
+              display: "grid",
+              placeItems: "center",
+              padding: 0,
+              border: "1px solid rgba(255,255,255,0.35)",
+              borderRadius: "50%",
+              background: "rgba(15,23,42,0.85)",
+              color: "#fff",
+              cursor: "pointer",
+            }}
+          >
+            <X size={22} aria-hidden="true" />
+          </button>
+          <img
+            src={src}
+            alt={alt}
+            onClick={(event) => event.stopPropagation()}
+            style={{
+              display: "block",
+              width: "min(92vw, 1400px)",
+              maxWidth: "min(96vw, 1600px)",
+              height: "auto",
+              maxHeight: "92vh",
+              objectFit: "contain",
+              borderRadius: 8,
+              boxShadow: "0 20px 70px rgba(0,0,0,0.55)",
+              cursor: "default",
+            }}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
 function openDashboardForSignIn(): void {
   chrome.runtime.sendMessage({ type: "OPEN_DASHBOARD" }, (response) => {
     const error = chrome.runtime.lastError;
@@ -1412,10 +1530,10 @@ export function BlockEditor({
                   gap: 8,
                 }}
               >
-                <img
-                    src={validateImageValue(block.content) || ""}
+                <ImagePreview
+                  src={validateImageValue(block.content) || ""}
                   alt={block.metadata?.alt || "Note image"}
-                  style={{
+                  imageStyle={{
                     width: "100%",
                     maxHeight: 300,
                     objectFit: "contain",
@@ -1494,14 +1612,14 @@ export function BlockEditor({
                 }}
               >
                 {block.metadata?.image ? (
-                  <img
+                  <ImagePreview
                     src={validateImageValue(block.metadata.image) || ""}
                     alt={
                       block.metadata?.source === "page"
                         ? block.metadata.alt || "Page section screenshot"
                         : "YouTube video screenshot"
                     }
-                    style={{
+                    imageStyle={{
                       width: "100%",
                       maxWidth: 500,
                       maxHeight: 300,
@@ -2435,10 +2553,10 @@ export function NoteReader({
                   margin: 0,
                 }}
               >
-                <img
+                <ImagePreview
                   src={validateImageValue(block.content) || ""}
                   alt={block.metadata?.alt || "Note image"}
-                  style={{
+                  imageStyle={{
                     width: "100%",
                     maxHeight: 420,
                     objectFit: "contain",
@@ -2482,7 +2600,7 @@ export function NoteReader({
                 }}
               >
                 {screenshotImage.startsWith("data:image/") ? (
-                  <img
+                  <ImagePreview
                     src={validateImageValue(screenshotImage) || ""}
                     alt={
                       block.metadata?.source === "page"
@@ -2491,7 +2609,7 @@ export function NoteReader({
                           ? "YouTube video screenshot"
                           : `YouTube video screenshot at ${formatTimestamp(timestampSeconds)}`
                     }
-                    style={{
+                    imageStyle={{
                       display: "block",
                       width: "100%",
                       maxWidth: 720,

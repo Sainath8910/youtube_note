@@ -50,10 +50,13 @@ if (!contentWindow.__youtubeNotesContentInitialized) {
       container.id = "youtube-notes-root";
       window.document.body.appendChild(container);
     }
+    container.style.setProperty("all", "initial", "important");
 
     if (sidebarContainer !== container) {
       sidebarRoot?.unmount();
-      sidebarRoot = createRoot(container);
+      sidebarRoot = createRoot(
+        container.shadowRoot ?? container.attachShadow({ mode: "open" }),
+      );
       sidebarContainer = container;
     }
     const root = sidebarRoot;
