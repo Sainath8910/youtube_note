@@ -1,9 +1,13 @@
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from .models import Note
 from .serializers import NoteSerializer
+from playlists.models import Playlist
 from videos.models import Video
 
 
@@ -122,6 +126,7 @@ class NoteValidationTests(APITestCase):
         self.assertFalse(serializer.is_valid())
         self.assertIn("document", serializer.errors)
 
+
     def test_duplicate_document_block_ids_are_rejected(self):
         serializer = NoteSerializer(data={
             "title": "Invalid",
@@ -223,3 +228,83 @@ class NoteValidationTests(APITestCase):
         })
         self.assertFalse(serializer.is_valid())
         self.assertIn("document", serializer.errors)
+
+
+class LargeYouTubePlaylistNoteCreateTests(APITestCase):
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="large_playlist_note",
+            password="test-password",
+        )
+        self.client.force_authenticate(self.user)
+
+    @override_settings(PLAYLIST_BULK_MAX_ITEMS=2)
+    @patch("notes.views.fetch_youtube_metadata")
+    def test_note_create_keeps_only_visited_playlist_videos(self, fetch_metadata):
+        fetch_metadata.return_value = {
+            "title": "Current video",
+            "channel_name": "Test channel",
+            "channel_handle": "",
+            "channel_id": "",
+            "thumbnail_url": "https://i.ytimg.com/vi/video000001/hqdefault.jpg",
+            "duration_seconds": None,
+        }
+        existing_visited_video = Video.objects.create(youtube_id="video000003")
+        Note.objects.create(
+            user=self.user,
+            video=existing_visited_video,
+            title="Existing note",
+            note_type=Note.NoteType.VIDEO,
+            document={"version": 1, "blocks": []},
+        )
+        unvisited_video = Video.objects.create(youtube_id="video000004")
+        playlist = Playlist.objects.create(
+            user=self.user,
+            kind=Playlist.Kind.YOUTUBE,
+            title="Large YouTube playlist",
+            youtube_playlist_id="PL1234567890",
+        )
+        playlist.items.create(video=unvisited_video, position=1)
+
+        response = self.client.post(
+            "/api/notes/video/",
+            {
+                "youtube_id": "video000001",
+                "title": "Current note",
+                "content": "Current note",
+                "document": {
+                    "version": 1,
+                    "blocks": [
+                        {
+                            "id": "current-note",
+                            "type": "paragraph",
+                            "content": "Current note",
+                        }
+                    ],
+                },
+                "note_type": Note.NoteType.VIDEO,
+                "youtube_playlist_id": "PL1234567890",
+                "youtube_playlist_total_video_count": 3,
+                "youtube_playlist_current_position": 8,
+                "youtube_playlist_videos": [
+                    {"youtube_id": "video000001", "position": 8},
+                    {"youtube_id": "video000002", "position": 2},
+                    {"youtube_id": "video000003", "position": 5},
+                ],
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.data["playlist_import_warning"])
+        playlist.refresh_from_db()
+        self.assertTrue(playlist.large_playlist_import)
+        self.assertEqual(
+            list(
+                playlist.items.order_by("position").values_list(
+                    "video__youtube_id",
+                    "position",
+                )
+            ),
+            [("video000003", 5), ("video000001", 8)],
+        )

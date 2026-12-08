@@ -958,7 +958,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         `${encodeURIComponent(String(createdPlaylistId))}/videos/`,
         "POST",
         sendResponse,
-        { videos },
+        {
+          videos,
+          is_youtube_playlist_import: true,
+          total_video_count:
+            typeof data.total_video_count === "number" &&
+            Number.isSafeInteger(data.total_video_count) &&
+            data.total_video_count >= videos.length
+              ? data.total_video_count
+              : videos.length,
+        },
       );
     }, playlistPayload);
     return true;
@@ -1443,6 +1452,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 typeof note.youtube_playlist_thumbnail_url === "string"
                   ? note.youtube_playlist_thumbnail_url
                   : "",
+              youtube_playlist_channel_name:
+                typeof note.youtube_playlist_channel_name === "string"
+                  ? note.youtube_playlist_channel_name
+                  : "",
+              youtube_playlist_videos: Array.isArray(note.youtube_playlist_videos)
+                ? note.youtube_playlist_videos
+                : [],
+              youtube_playlist_total_video_count:
+                typeof note.youtube_playlist_total_video_count === "number" &&
+                Number.isSafeInteger(note.youtube_playlist_total_video_count)
+                  ? note.youtube_playlist_total_video_count
+                  : undefined,
+              youtube_playlist_current_position:
+                typeof note.youtube_playlist_current_position === "number" &&
+                Number.isSafeInteger(note.youtube_playlist_current_position)
+                  ? note.youtube_playlist_current_position
+                  : undefined,
             }
           : {}),
       }),

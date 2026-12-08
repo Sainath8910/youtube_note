@@ -15,7 +15,10 @@ from videos.services.youtube import (
     YouTubeMetadataError,
     fetch_youtube_metadata,
 )
-from playlists.services import add_video_to_youtube_playlist
+from playlists.services import (
+    add_video_to_youtube_playlist,
+    filter_large_youtube_playlist_videos,
+)
 
 from .models import Note
 from folders.models import Folder
@@ -141,6 +144,7 @@ class VideoNoteCreateView(generics.CreateAPIView):
         playlist_channel = data.pop("youtube_playlist_channel_name", "")
         playlist_videos = data.pop("youtube_playlist_videos", [])
         playlist_position = data.pop("youtube_playlist_current_position", None)
+        playlist_total_video_count = data.pop("youtube_playlist_total_video_count", None)
 
         youtube_id = data.get("youtube_id")
 
@@ -208,7 +212,18 @@ class VideoNoteCreateView(generics.CreateAPIView):
 
         serializer.is_valid(raise_exception=True)
         note = serializer.save(user=request.user)
+        large_playlist = False
         if playlist_id:
+            playlist_videos = playlist_videos if isinstance(playlist_videos, list) else []
+            playlist_videos, large_playlist = filter_large_youtube_playlist_videos(
+                user=request.user,
+                videos=playlist_videos,
+                total_video_count=(
+                    len(playlist_videos)
+                    if playlist_total_video_count is None
+                    else playlist_total_video_count
+                ),
+            )
             add_video_to_youtube_playlist(
                 user=request.user,
                 video=video,
@@ -216,8 +231,9 @@ class VideoNoteCreateView(generics.CreateAPIView):
                 title=playlist_title,
                 thumbnail_url=playlist_thumbnail,
                 channel_name=playlist_channel,
-                playlist_videos=playlist_videos if isinstance(playlist_videos, list) else [],
+                playlist_videos=playlist_videos,
                 current_position=playlist_position,
+                large_playlist=large_playlist,
             )
         return Response(
             {
@@ -225,6 +241,7 @@ class VideoNoteCreateView(generics.CreateAPIView):
                 "metadata_resolved": metadata_resolved,
                 "video": VideoSerializer(video).data,
                 "note": NoteSerializer(note).data,
+                "playlist_import_warning": large_playlist,
             },
             status=status.HTTP_201_CREATED,
         )

@@ -170,6 +170,22 @@
   align-items: flex-start;
 }
 
+.playlist-large-import-warning {
+  padding: 11px 13px;
+  color: #f5d898;
+  background: rgba(245, 158, 11, 0.09);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.playlist-large-import-label {
+  color: #f5d898;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
 .playlist-detail-heading {
   display: grid;
   justify-items: start;

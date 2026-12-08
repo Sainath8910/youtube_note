@@ -68,6 +68,7 @@ def portable_snapshot(instance):
             "title": instance.title,
             "channel_name": instance.channel_name,
             "youtube_playlist_id": instance.youtube_playlist_id,
+            "large_playlist_import": instance.large_playlist_import,
             "thumbnail_url": instance.thumbnail_url,
             "playlist_url": instance.playlist_url,
             "videos": [
@@ -623,6 +624,10 @@ def apply_change(owner, change, peer_installation):
                     playlist_id = snapshot.get("youtube_playlist_id")
                     thumbnail_url = snapshot.get("thumbnail_url", "")
                     playlist_url = snapshot.get("playlist_url", "")
+                    large_playlist_import = snapshot.get(
+                        "large_playlist_import",
+                        False,
+                    )
                     videos = snapshot.get("videos")
                     if (
                         not isinstance(title, str) or not title.strip() or len(title) > 255
@@ -630,6 +635,7 @@ def apply_change(owner, change, peer_installation):
                         or kind not in Playlist.Kind.values
                         or not isinstance(thumbnail_url, str) or len(thumbnail_url) > 500
                         or not isinstance(playlist_url, str) or len(playlist_url) > 500
+                        or not isinstance(large_playlist_import, bool)
                         or not isinstance(videos, list) or len(videos) > 5000
                     ):
                         raise ValueError("invalid_playlist_snapshot")
@@ -648,6 +654,14 @@ def apply_change(owner, change, peer_installation):
                             "title": title,
                             "channel_name": channel_name,
                             "youtube_playlist_id": playlist_id,
+                            "large_playlist_import": (
+                                large_playlist_import
+                                or Playlist.objects.filter(
+                                    user=owner,
+                                    sync_uuid=local_uuid,
+                                    large_playlist_import=True,
+                                ).exists()
+                            ),
                             "thumbnail_url": thumbnail_url,
                             "playlist_url": playlist_url,
                             "deleted_at": incoming_deleted_at if change.get("deleted") else None,

@@ -1,14 +1,56 @@
 import re
 from urllib.parse import quote
 
+from django.conf import settings
 from django.db.models import Max
 from rest_framework.exceptions import ValidationError
 
+from notes.models import Note
 from videos.models import Video
 
 from .models import Playlist, PlaylistVideo
 
 _YOUTUBE_PLAYLIST_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+
+
+def filter_large_youtube_playlist_videos(*, user, videos: list, total_video_count: int):
+    if (
+        not isinstance(total_video_count, int)
+        or isinstance(total_video_count, bool)
+        or total_video_count < 0
+    ):
+        raise ValidationError({"total_video_count": "Provide a valid playlist video count."})
+    if total_video_count <= settings.PLAYLIST_BULK_MAX_ITEMS:
+        return videos, False
+
+    youtube_ids = {
+        item.get("youtube_id")
+        for item in videos
+        if isinstance(item, dict)
+        and isinstance(item.get("youtube_id"), str)
+        and re.fullmatch(r"[A-Za-z0-9_-]{11}", item["youtube_id"])
+    }
+    visited_ids = set(
+        Note.objects.filter(
+            user=user,
+            note_type=Note.NoteType.VIDEO,
+            deleted_at__isnull=True,
+            video__youtube_id__in=youtube_ids,
+        ).values_list("video__youtube_id", flat=True)
+    )
+    return [
+        item for item in videos
+        if isinstance(item, dict) and item.get("youtube_id") in visited_ids
+    ], True
+
+
+def remove_unvisited_youtube_playlist_videos(*, user, playlist: Playlist) -> None:
+    visited_video_ids = Note.objects.filter(
+        user=user,
+        note_type=Note.NoteType.VIDEO,
+        deleted_at__isnull=True,
+    ).values_list("video_id", flat=True)
+    playlist.items.exclude(video_id__in=visited_video_ids).delete()
 
 
 def add_video_to_youtube_playlist(
@@ -21,6 +63,7 @@ def add_video_to_youtube_playlist(
     channel_name: str = "",
     playlist_videos: list | None = None,
     current_position: int | None = None,
+    large_playlist: bool = False,
 ) -> Playlist:
     if not isinstance(playlist_id, str) or not _YOUTUBE_PLAYLIST_ID.fullmatch(playlist_id):
         raise ValidationError({"youtube_playlist_id": "The YouTube playlist ID is invalid."})
@@ -66,6 +109,9 @@ def add_video_to_youtube_playlist(
     if channel_name and playlist.channel_name != channel_name:
         playlist.channel_name = channel_name
         fields.append("channel_name")
+    if large_playlist and not playlist.large_playlist_import:
+        playlist.large_playlist_import = True
+        fields.append("large_playlist_import")
     if fields:
         fields.append("updated_at")
         playlist.save(update_fields=fields)
@@ -130,4 +176,6 @@ def add_video_to_youtube_playlist(
             video=video,
             defaults={"position": fallback_position},
         )
+    if large_playlist:
+        remove_unvisited_youtube_playlist_videos(user=user, playlist=playlist)
     return playlist

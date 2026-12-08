@@ -382,6 +382,11 @@ export function PlaylistsPage({
                 </button>
               </div>
             </header>
+            {selected.large_playlist_import && (
+              <div className="playlist-large-import-warning" role="note">
+                Large YouTube playlist: only videos with notes were added. Videos without notes are not included.
+              </div>
+            )}
             {editingCover && (
               <form className="playlist-cover-edit" onSubmit={(event) => void savePlaylistCover(event)}>
                 {coverDraft.trim() ? (
@@ -552,6 +557,11 @@ export function PlaylistsPage({
                       <span className="playlist-library-copy">
                         <strong>{playlist.title}</strong>
                         <span>{playlist.channel_name || (playlist.kind === "YOUTUBE" ? "YouTube playlist" : "Custom playlist")}</span>
+                        {playlist.large_playlist_import && (
+                          <span className="playlist-large-import-label">
+                            Large playlist · only videos with notes
+                          </span>
+                        )}
                       </span>
                       <span className="playlist-library-count">{playlist.videos_count} videos</span>
                       <span className={`playlist-kind-badge ${playlist.kind === "YOUTUBE" ? "is-youtube" : "is-custom"}`}>

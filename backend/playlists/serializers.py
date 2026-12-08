@@ -44,13 +44,21 @@ class PlaylistSerializer(serializers.ModelSerializer):
             "title",
             "channel_name",
             "youtube_playlist_id",
+            "large_playlist_import",
             "thumbnail_url",
             "playlist_url",
             "videos_count",
             "created_at",
             "updated_at",
         ]
-        read_only_fields = ["id", "sync_uuid", "videos_count", "created_at", "updated_at"]
+        read_only_fields = [
+            "id",
+            "sync_uuid",
+            "large_playlist_import",
+            "videos_count",
+            "created_at",
+            "updated_at",
+        ]
 
     def validate(self, attrs):
         kind = attrs.get("kind", getattr(self.instance, "kind", None))

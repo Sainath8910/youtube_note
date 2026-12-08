@@ -21,6 +21,7 @@ class Playlist(models.Model):
     title = models.CharField(max_length=255)
     channel_name = models.CharField(max_length=255, blank=True)
     youtube_playlist_id = models.CharField(max_length=128, null=True, blank=True)
+    large_playlist_import = models.BooleanField(default=False)
     thumbnail_url = models.URLField(max_length=500, blank=True)
     playlist_url = models.URLField(max_length=500, blank=True)
     deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)

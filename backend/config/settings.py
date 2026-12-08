@@ -287,6 +287,9 @@ REST_FRAMEWORK = {
 PLAYLIST_BULK_MAX_ITEMS = int(
     os.environ.get("PLAYLIST_BULK_MAX_ITEMS", "100")
 )
+PLAYLIST_IMPORT_MAX_ITEMS = int(
+    os.environ.get("PLAYLIST_IMPORT_MAX_ITEMS", "500")
+)
 
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SUPABASE_JWT_AUDIENCE = os.environ.get(

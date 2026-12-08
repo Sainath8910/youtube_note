@@ -15,6 +15,10 @@ from videos.models import Video
 
 from .models import Playlist, PlaylistVideo
 from .pagination import PlaylistLibraryPagination
+from .services import (
+    filter_large_youtube_playlist_videos,
+    remove_unvisited_youtube_playlist_videos,
+)
 from .serializers import (
     AddPlaylistVideoSerializer,
     PlaylistDetailSerializer,
@@ -154,20 +158,58 @@ class PlaylistVideoListCreateView(APIView):
     @transaction.atomic
     def post(self, request, pk):
         playlist = get_object_or_404(
-            _playlists(request.user).select_for_update(),
+            Playlist.objects.select_for_update().filter(
+                user=request.user,
+                deleted_at__isnull=True,
+            ),
             pk=pk,
         )
         videos = request.data.get("videos")
         if videos is not None:
-            if not isinstance(videos, list) or not videos:
+            is_youtube_playlist_import = (
+                request.data.get("is_youtube_playlist_import") is True
+            )
+            if is_youtube_playlist_import and playlist.kind != Playlist.Kind.YOUTUBE:
+                return Response(
+                    {"detail": "YouTube playlist import requires a YouTube playlist."},
+                    status=400,
+                )
+            if not isinstance(videos, list) or (
+                not videos and not is_youtube_playlist_import
+            ):
                 return Response({"videos": "Provide a non-empty list of videos."}, status=400)
             if any(not isinstance(item, dict) for item in videos):
                 return Response({"videos": "Each playlist video must be an object."}, status=400)
-            if len(videos) > settings.PLAYLIST_BULK_MAX_ITEMS:
+            max_items = (
+                settings.PLAYLIST_IMPORT_MAX_ITEMS
+                if is_youtube_playlist_import
+                else settings.PLAYLIST_BULK_MAX_ITEMS
+            )
+            if len(videos) > max_items:
                 return Response(
-                    {"videos": f"Bulk requests cannot contain more than {settings.PLAYLIST_BULK_MAX_ITEMS} videos."},
+                    {"videos": f"Bulk requests cannot contain more than {max_items} videos."},
                     status=400,
                 )
+            large_playlist = False
+            if is_youtube_playlist_import:
+                videos, large_playlist = filter_large_youtube_playlist_videos(
+                    user=request.user,
+                    videos=videos,
+                    total_video_count=request.data.get("total_video_count", len(videos)),
+                )
+                if (
+                    not large_playlist
+                    and len(videos) > settings.PLAYLIST_BULK_MAX_ITEMS
+                ):
+                    return Response(
+                        {
+                            "videos": (
+                                "Bulk requests cannot contain more than "
+                                f"{settings.PLAYLIST_BULK_MAX_ITEMS} videos."
+                            )
+                        },
+                        status=400,
+                    )
             youtube_ids = [
                 item.get("youtube_id")
                 for item in videos
@@ -202,7 +244,28 @@ class PlaylistVideoListCreateView(APIView):
                     "position": membership.position,
                     "created": was_created,
                 })
-            return Response({"videos": created}, status=201)
+            if large_playlist and not playlist.large_playlist_import:
+                playlist.large_playlist_import = True
+                playlist.save(
+                    update_fields=("large_playlist_import", "updated_at")
+                )
+            if large_playlist:
+                remove_unvisited_youtube_playlist_videos(
+                    user=request.user,
+                    playlist=playlist,
+                )
+            return Response(
+                {
+                    "videos": created,
+                    "large_playlist": large_playlist,
+                    "warning": (
+                        "Playlist is large, so only visited videos were added."
+                        if large_playlist
+                        else None
+                    ),
+                },
+                status=201,
+            )
 
         serializer = AddPlaylistVideoSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -221,7 +284,10 @@ class PlaylistVideoListCreateView(APIView):
     @transaction.atomic
     def delete(self, request, pk, youtube_id):
         playlist = get_object_or_404(
-            _playlists(request.user).select_for_update(),
+            Playlist.objects.select_for_update().filter(
+                user=request.user,
+                deleted_at__isnull=True,
+            ),
             pk=pk,
         )
         membership = PlaylistVideo.objects.filter(

@@ -54,9 +54,14 @@ if (!contentWindow.__youtubeNotesContentInitialized) {
 
     if (sidebarContainer !== container) {
       sidebarRoot?.unmount();
-      sidebarRoot = createRoot(
-        container.shadowRoot ?? container.attachShadow({ mode: "open" }),
-      );
+      const shadowRoot =
+        container.shadowRoot ?? container.attachShadow({ mode: "open" });
+      for (const eventType of ["keydown", "keyup", "keypress"] as const) {
+        shadowRoot.addEventListener(eventType, (event) => {
+          event.stopPropagation();
+        });
+      }
+      sidebarRoot = createRoot(shadowRoot);
       sidebarContainer = container;
     }
     const root = sidebarRoot;

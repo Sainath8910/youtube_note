@@ -42,7 +42,8 @@ import {
   type ChecklistItem,
   type VideoNote,
 } from "./noteDocument";
-import { CopyButton } from "./CopyButton";
+import { CodeBlock } from "./CodeBlock";
+import { CodeEditor } from "./CodeEditor";
 import { getExtensionDashboardProfile } from "./extensionProfileApi";
 import {
   captureCurrentVideoScreenshot,
@@ -462,6 +463,7 @@ interface YouTubePlaylistImport {
     position: number;
   }>;
   current_position: number | null;
+  total_video_count: number;
 }
 
 function readCurrentYouTubePlaylist(
@@ -520,6 +522,23 @@ function readCurrentYouTubePlaylist(
   const videos = Array.from(videosById.values())
     .sort((left, right) => left.position - right.position)
     .slice(0, 500);
+  const playlistPanel = window.document.querySelector("ytd-playlist-panel-renderer");
+  const playlistCountText = [
+    playlistPanel?.querySelector("#header")?.textContent,
+    playlistPanel?.querySelector("#index")?.textContent,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const explicitCount = playlistCountText.match(/\b([\d,]+)\s+videos?\b/i);
+  const indexCount = playlistPanel?.querySelector("#index")?.textContent?.match(
+    /\b[\d,]+\s*(?:\/|of)\s*([\d,]+)\b/i,
+  );
+  const parsedCount = (explicitCount?.[1] ?? indexCount?.[1] ?? "")
+    .replace(/,/g, "");
+  const totalVideoCount = Math.max(
+    videos.length,
+    /^\d+$/.test(parsedCount) ? Number(parsedCount) : 0,
+  );
   const title = [
     "ytd-playlist-panel-renderer #header #title",
     "ytd-playlist-panel-renderer #header yt-formatted-string",
@@ -545,6 +564,7 @@ function readCurrentYouTubePlaylist(
       `https://i.ytimg.com/vi/${encodeURIComponent(currentVideoId)}/hqdefault.jpg`,
     videos,
     current_position: currentPosition,
+    total_video_count: totalVideoCount,
   };
 }
 
@@ -554,7 +574,7 @@ function sendCreateNote(data: {
   document: NoteDocument;
   youtube_id: string;
   timestamp_seconds: number | null;
-}): Promise<VideoNote> {
+}, onLargePlaylistImport: () => void): Promise<VideoNote> {
   const playlist = readCurrentYouTubePlaylist(data.youtube_id, "");
   return new Promise((resolve, reject) => {
     chrome.runtime.sendMessage(
@@ -576,6 +596,7 @@ function sendCreateNote(data: {
                 youtube_playlist_channel_name: playlist.channel_name,
                 youtube_playlist_thumbnail_url: playlist.thumbnail_url,
                 youtube_playlist_videos: playlist.videos,
+                youtube_playlist_total_video_count: playlist.total_video_count,
                 ...(playlist.current_position !== null
                   ? { youtube_playlist_current_position: playlist.current_position }
                   : {}),
@@ -596,6 +617,9 @@ function sendCreateNote(data: {
           return;
         }
 
+        if (response.data?.playlist_import_warning === true) {
+          onLargePlaylistImport();
+        }
         resolve(response.data.note);
       },
     );
@@ -1721,29 +1745,16 @@ export function BlockEditor({
                   gap: 8,
                 }}
               >
-                <textarea
+                <CodeEditor
                   value={block.content}
-                  aria-label={`${block.type === "code" ? "Code" : "Command"} content for block ${index + 1}`}
-                  onChange={(event) =>
-                    updateBlock(block.id, {
-                      content: event.target.value,
-                    })
-                  }
-                  placeholder={
+                  language={
                     block.type === "code"
-                      ? "Paste or write source code..."
-                      : "Enter a terminal command..."
+                      ? String(block.metadata?.language || "")
+                      : String(block.metadata?.shell || "")
                   }
-                  rows={8}
-                  style={{
-                    ...editorTextareaStyle,
-                    fontFamily: '"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace',
-                    fontSize: 12,
-                    color: colors.primaryText,
-                    background: colors.input,
-                    borderColor: colors.border,
-                    whiteSpace: "pre",
-                  }}
+                  ariaLabel={`${block.type === "code" ? "Code" : "Command"} content for block ${index + 1}`}
+                  colors={colors}
+                  onChange={(value) => updateBlock(block.id, { content: value })}
                 />
                 <input
                   value={block.metadata?.[block.type === "code" ? "language" : "shell"] || ""}
@@ -2756,48 +2767,14 @@ export function NoteReader({
                 : block.metadata?.shell || "command";
 
             return (
-              <div
-                key={block.id}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                  borderRadius: 10,
-                  border: `1px solid ${colors.border}`,
-                  background: colors.surface,
-                  padding: 10,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 8,
-                  }}
-                >
-                  <span style={{ fontSize: 11, color: colors.muted, textTransform: "uppercase", letterSpacing: 0.4 }}>
-                    {block.type === "code" ? "Code" : "Command"}
-                    {languageLabel ? ` · ${languageLabel}` : ""}
-                  </span>
-                  <CopyButton value={value} colors={colors} label="Copy" />
-                </div>
-                <pre
-                  style={{
-                    margin: 0,
-                    padding: 10,
-                    borderRadius: 8,
-                    background: colors.input,
-                    color: colors.text,
-                    fontFamily: '"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace',
-                    fontSize: 12,
-                    lineHeight: 1.55,
-                    overflowX: "auto",
-                    whiteSpace: "pre-wrap",
-                  }}
-                >
-                  {value || "Empty content"}
-                </pre>
+              <div key={block.id}>
+                <CodeBlock
+                  value={value}
+                  type={block.type}
+                  language={block.type === "code" ? languageLabel : undefined}
+                  shell={block.type === "command" ? languageLabel : undefined}
+                  colors={colors}
+                />
               </div>
             );
           }
@@ -3035,6 +3012,7 @@ interface NoteWriterProps {
   sourceTitle?: string;
   colors: ThemeColors;
   onSaved: (note: VideoNote) => void;
+  onLargePlaylistImport: () => void;
 }
 
 function NoteWriter({
@@ -3044,6 +3022,7 @@ function NoteWriter({
   sourceTitle,
   colors,
   onSaved,
+  onLargePlaylistImport,
 }: NoteWriterProps) {
   const [title, setTitle] = useState(note?.title ?? sourceTitle ?? "");
 
@@ -3188,7 +3167,7 @@ function NoteWriter({
             document: cleanedDocument,
             youtube_id: activeVideoId,
             timestamp_seconds: null,
-          });
+          }, onLargePlaylistImport);
         }
       }
 
@@ -3352,6 +3331,7 @@ export default function Sidebar({
   const [viewMode, setViewMode] = useState<ViewMode>("LIST");
 
   const [currentNotes, setCurrentNotes] = useState(notes);
+  const [playlistImportWarning, setPlaylistImportWarning] = useState(false);
   const [transcriptState, setTranscriptState] = useState<{
     videoId: string;
     status: TranscriptStatus;
@@ -3428,6 +3408,10 @@ export default function Sidebar({
               "[NoteShelf] Could not import playlist videos.",
               chrome.runtime.lastError?.message ?? response?.error,
             );
+            return;
+          }
+          if (response.data?.large_playlist === true) {
+            setPlaylistImportWarning(true);
           }
         },
       );
@@ -4043,6 +4027,39 @@ export default function Sidebar({
         </div>
       </div>
 
+      {playlistImportWarning && (
+        <div
+          role="alert"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            padding: "8px 11px",
+            background: colors.accentSoft,
+            color: colors.primaryText,
+            fontSize: 11,
+            lineHeight: 1.4,
+          }}
+        >
+          <span>Playlist is large, so only visited videos were added.</span>
+          <button
+            type="button"
+            onClick={() => setPlaylistImportWarning(false)}
+            aria-label="Dismiss playlist warning"
+            style={{
+              ...iconButtonStyle,
+              width: 22,
+              height: 22,
+              flexShrink: 0,
+              color: colors.muted,
+            }}
+          >
+            <X size={13} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       <div
         onPointerDown={(event) => event.stopPropagation()}
         style={{
@@ -4648,6 +4665,7 @@ export default function Sidebar({
             sourceTitle={sourceTitle}
             colors={colors}
             onSaved={handleSaved}
+            onLargePlaylistImport={() => setPlaylistImportWarning(true)}
           />
         )}
 

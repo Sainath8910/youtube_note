@@ -18,6 +18,7 @@ export interface DashboardPlaylist {
   thumbnail_url: string;
   playlist_url: string;
   videos_count: number;
+  large_playlist_import?: boolean;
   videos?: DashboardPlaylistVideo[];
 }
 
@@ -70,6 +71,8 @@ function isPlaylist(value: unknown): value is DashboardPlaylist {
     typeof value.playlist_url === "string" &&
     typeof value.videos_count === "number" &&
     Number.isSafeInteger(value.videos_count) &&
+    (value.large_playlist_import === undefined ||
+      typeof value.large_playlist_import === "boolean") &&
     (value.videos === undefined ||
       (Array.isArray(value.videos) && value.videos.every(isPlaylistVideo)))
   );
