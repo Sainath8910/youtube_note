@@ -1042,7 +1042,7 @@ export function BlockEditor({
   }
 
   function handleDragStart(
-    event: React.DragEvent<HTMLDivElement>,
+    event: React.DragEvent<HTMLSpanElement>,
     blockId: string,
   ) {
     setDraggedBlockId(blockId);
@@ -1130,7 +1130,7 @@ export function BlockEditor({
       content: source,
       metadata: {
         source: sourceType,
-        url: source,
+        ...(sourceType === "url" ? { url: source } : {}),
         alt,
       },
     };
@@ -1185,15 +1185,16 @@ export function BlockEditor({
 
       const replaceBlockId = replaceImageBlockIdRef.current;
       if (replaceBlockId) {
+        const metadata = {
+          ...noteDocument.blocks.find((block) => block.id === replaceBlockId)
+            ?.metadata,
+          source: "upload" as const,
+          alt: file.name,
+        };
+        delete metadata.url;
         updateBlock(replaceBlockId, {
           content: reader.result,
-          metadata: {
-            ...noteDocument.blocks.find((block) => block.id === replaceBlockId)
-              ?.metadata,
-            source: "upload",
-            url: reader.result,
-            alt: file.name,
-          },
+          metadata,
         });
       } else {
         addImageBlock(
@@ -1239,8 +1240,6 @@ export function BlockEditor({
         return (
           <div
             key={block.id}
-            draggable
-            onDragStart={(event) => handleDragStart(event, block.id)}
             onDragOver={(event) => handleDragOver(event, block.id)}
             onDrop={(event) => handleDrop(event, block.id)}
             onDragEnd={handleDragEnd}
@@ -1279,6 +1278,9 @@ export function BlockEditor({
               >
                 <span
                   title="Drag to rearrange"
+                  draggable
+                  onDragStart={(event) => handleDragStart(event, block.id)}
+                  onDragEnd={handleDragEnd}
                   style={{
                     cursor: "grab",
                     color: colors.muted,

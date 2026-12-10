@@ -1,7 +1,8 @@
 import base64
 import binascii
-import re
 import ipaddress
+import math
+import re
 from io import BytesIO
 from urllib.parse import urlsplit
 
@@ -208,7 +209,12 @@ def validate_rich_document(document, allow_legacy=False):
 
         if "timestamp_seconds" in metadata:
             value = metadata["timestamp_seconds"]
-            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-                raise serializers.ValidationError({prefix: "timestamp_seconds must be a non-negative integer."})
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or value < 0
+                or (isinstance(value, float) and not math.isfinite(value))
+            ):
+                raise serializers.ValidationError({prefix: "timestamp_seconds must be a non-negative finite number."})
 
     return document

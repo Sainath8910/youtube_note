@@ -171,6 +171,45 @@ class NoteValidationTests(APITestCase):
         })
         self.assertTrue(serializer.is_valid(), serializer.errors)
 
+    def test_screenshot_accepts_fractional_timestamp_seconds(self):
+        image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg=="
+        serializer = NoteSerializer(data={
+            "title": "Screenshot",
+            "note_type": Note.NoteType.STANDALONE,
+            "document": {
+                "version": 1,
+                "blocks": [{
+                    "id": "screenshot",
+                    "type": "screenshot",
+                    "content": "",
+                    "metadata": {
+                        "image": image,
+                        "timestamp_seconds": 12.34,
+                    },
+                }],
+            },
+        })
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+    def test_screenshot_rejects_invalid_timestamp_seconds(self):
+        for timestamp in (-0.1, True, float("inf"), float("nan")):
+            with self.subTest(timestamp=timestamp):
+                serializer = NoteSerializer(data={
+                    "title": "Screenshot",
+                    "note_type": Note.NoteType.STANDALONE,
+                    "document": {
+                        "version": 1,
+                        "blocks": [{
+                            "id": "screenshot",
+                            "type": "timestamp",
+                            "content": "",
+                            "metadata": {"timestamp_seconds": timestamp},
+                        }],
+                    },
+                })
+                self.assertFalse(serializer.is_valid())
+                self.assertIn("document", serializer.errors)
+
     def test_mime_mismatch_is_rejected(self):
         png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg=="
         serializer = NoteSerializer(data={

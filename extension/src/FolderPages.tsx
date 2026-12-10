@@ -20,8 +20,8 @@ import {
   getDashboardFolder,
   getDashboardFolderNotes,
   listDashboardFolders,
-  renameDashboardFolder,
   searchDashboardFolders,
+  updateDashboardFolder,
   type DashboardFolder,
   type DashboardFolderSearchResult,
 } from "./folderApi";
@@ -114,6 +114,180 @@ function FolderCreateForm({
           disabled={saving || !name.trim()}
         >
           {saving ? "Creating…" : "Create folder"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function FolderEditForm({
+  folder,
+  onSaved,
+  onCancel,
+}: {
+  folder: DashboardFolder;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState(folder.name);
+  const [description, setDescription] = useState(folder.description);
+  const [parentId, setParentId] = useState<number | null>(folder.parent);
+  const [folders, setFolders] = useState<DashboardFolder[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    listDashboardFolders()
+      .then((loadedFolders) => {
+        if (!active) return;
+        const excludedIds = new Set([folder.id]);
+        let changed = true;
+        while (changed) {
+          changed = false;
+          for (const candidate of loadedFolders) {
+            if (
+              candidate.parent !== null &&
+              excludedIds.has(candidate.parent) &&
+              !excludedIds.has(candidate.id)
+            ) {
+              excludedIds.add(candidate.id);
+              changed = true;
+            }
+          }
+        }
+        setFolders(
+          loadedFolders.filter((candidate) => !excludedIds.has(candidate.id)),
+        );
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setLoadError(errorMessage(error, "Could not load folder destinations."));
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [folder.id, retry]);
+
+  const folderPath = (destination: DashboardFolder) => {
+    const foldersById = new Map(
+      folders.map((candidate) => [candidate.id, candidate] as const),
+    );
+    const path = [destination.name];
+    const visited = new Set([destination.id]);
+    let current = destination;
+    while (current.parent !== null) {
+      if (visited.has(current.parent)) break;
+      visited.add(current.parent);
+      const parent = foldersById.get(current.parent);
+      if (!parent) break;
+      path.unshift(parent.name);
+      current = parent;
+    }
+    return path.join(" / ");
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isSaving || isLoading || loadError || !name.trim()) return;
+    setIsSaving(true);
+    setSaveError(null);
+    try {
+      await updateDashboardFolder(folder.id, {
+        name: name.trim(),
+        description,
+        parent: parentId,
+      });
+      onSaved();
+    } catch (error) {
+      setSaveError(errorMessage(error, "Could not update this folder."));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <form className="folder-create-form" onSubmit={(event) => void submit(event)}>
+      <label htmlFor="edit-folder-name">Folder name</label>
+      <input
+        id="edit-folder-name"
+        value={name}
+        maxLength={255}
+        onChange={(event) => {
+          setName(event.target.value);
+          setSaveError(null);
+        }}
+        required
+        autoFocus
+      />
+      <label htmlFor="edit-folder-description">Description</label>
+      <textarea
+        id="edit-folder-description"
+        value={description}
+        onChange={(event) => {
+          setDescription(event.target.value);
+          setSaveError(null);
+        }}
+        rows={3}
+      />
+      <label htmlFor="edit-folder-parent">Location</label>
+      <select
+        id="edit-folder-parent"
+        value={parentId ?? ""}
+        onChange={(event) => {
+          setParentId(event.target.value ? Number(event.target.value) : null);
+          setSaveError(null);
+        }}
+        disabled={isLoading || Boolean(loadError) || isSaving}
+      >
+        <option value="">Root</option>
+        {folders.map((destination) => (
+          <option key={destination.id} value={destination.id}>
+            {folderPath(destination)}
+          </option>
+        ))}
+      </select>
+      {loadError && (
+        <p className="folder-operation-error" role="alert">
+          {loadError}{" "}
+          <button
+            className="inline-action"
+            type="button"
+            onClick={() => {
+              setIsLoading(true);
+              setLoadError(null);
+              setRetry((value) => value + 1);
+            }}
+          >
+            Try again
+          </button>
+        </p>
+      )}
+      {saveError && (
+        <p className="folder-operation-error" role="alert">{saveError}</p>
+      )}
+      <div className="folder-form-actions">
+        <button
+          className="workspace-secondary-button"
+          type="button"
+          onClick={onCancel}
+          disabled={isSaving}
+        >
+          Cancel
+        </button>
+        <button
+          className="workspace-save-button"
+          type="submit"
+          disabled={isSaving || isLoading || Boolean(loadError) || !name.trim()}
+        >
+          {isSaving ? "Saving…" : "Save"}
         </button>
       </div>
     </form>
@@ -334,8 +508,7 @@ export function FolderDetailPage({
   const [activeTab, setActiveTab] = useState<"notes" | "folders">("notes");
   const [noteSortBy, setNoteSortBy] = useState<"updated" | "created" | "name">("updated");
   const [childSortBy, setChildSortBy] = useState<"updated" | "created" | "name">("updated");
-  const [renaming, setRenaming] = useState(false);
-  const [name, setName] = useState("");
+  const [editing, setEditing] = useState(false);
   const [operationError, setOperationError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -352,7 +525,6 @@ export function FolderDetailPage({
         setFolder({ status: "ready", data: loadedFolder });
         setChildren({ status: "ready", data: loadedChildren });
         setNotes({ status: "ready", data: loadedNotes });
-        setName(loadedFolder.name);
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -373,22 +545,6 @@ export function FolderDetailPage({
     setRetry((value) => value + 1);
   };
   const currentFolder = folder.status === "ready" ? folder.data : null;
-
-  const rename = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!name.trim() || busy) return;
-    setBusy(true);
-    setOperationError(null);
-    try {
-      await renameDashboardFolder(folderId, name.trim());
-      setRenaming(false);
-      refresh();
-    } catch (error) {
-      setOperationError(errorMessage(error, "Could not rename this folder."));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const remove = async () => {
     if (busy || !currentFolder) return;
@@ -497,26 +653,15 @@ export function FolderDetailPage({
           <section className="content-card">
             <header className="folder-detail-header">
               <div className="folder-detail-heading">
-                {renaming ? (
-                  <form className="folder-create-form" onSubmit={(event) => void rename(event)}>
-                    <label htmlFor="rename-folder">Folder name</label>
-                    <input
-                      id="rename-folder"
-                      value={name}
-                      maxLength={255}
-                      onChange={(event) => setName(event.target.value)}
-                      required
-                      autoFocus
-                    />
-                    <div className="folder-form-actions">
-                      <button className="workspace-secondary-button" type="button" onClick={() => setRenaming(false)} disabled={busy}>
-                        Cancel
-                      </button>
-                      <button className="workspace-save-button" type="submit" disabled={busy || !name.trim()}>
-                        {busy ? "Saving…" : "Save"}
-                      </button>
-                    </div>
-                  </form>
+                {editing ? (
+                  <FolderEditForm
+                    folder={folder.data}
+                    onCancel={() => setEditing(false)}
+                    onSaved={() => {
+                      setEditing(false);
+                      refresh();
+                    }}
+                  />
                 ) : (
                   <>
                     <div className="folder-detail-title">
@@ -532,10 +677,10 @@ export function FolderDetailPage({
                   </>
                 )}
               </div>
-              {!renaming && !confirmDelete && !creating && (
+              {!editing && !confirmDelete && !creating && (
                 <div className="folder-management-actions">
-                  <button className="workspace-secondary-button" type="button" onClick={() => setRenaming(true)}>
-                    Rename
+                  <button className="workspace-secondary-button" type="button" onClick={() => setEditing(true)}>
+                    Edit Folder
                   </button>
                   <button className="folder-delete-button" type="button" onClick={() => setConfirmDelete(true)}>
                     <Trash2 size={14} aria-hidden="true" /> Delete
@@ -593,7 +738,7 @@ export function FolderDetailPage({
                   <Folder size={15} aria-hidden="true" /> Folders <span>{children.status === "ready" ? children.data.length : "—"}</span>
                 </button>
               </div>
-              {activeTab === "folders" && !creating && !renaming && !confirmDelete && (
+              {activeTab === "folders" && !creating && !editing && !confirmDelete && (
                 <button className="new-note-button" type="button" onClick={() => setCreating(true)}>
                   <Plus size={15} aria-hidden="true" /> New Subfolder
                 </button>

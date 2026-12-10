@@ -200,14 +200,18 @@ export async function getDashboardFolderNotes(
   return data.map((note, index) => normalizeNote(note, index));
 }
 
-export async function renameDashboardFolder(
+export async function updateDashboardFolder(
   folderId: number,
-  name: string,
+  data: {
+    name: string;
+    description: string;
+    parent: number | null;
+  },
 ): Promise<DashboardFolder> {
   const folder = await sendFolderCommand({
     type: "UPDATE_FOLDER",
     folderId,
-    data: { name },
+    data,
   });
   if (!isFolderDetail(folder)) {
     throw new Error("The folders API returned invalid folder data.");

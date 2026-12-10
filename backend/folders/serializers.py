@@ -37,24 +37,34 @@ class FolderSerializer(serializers.ModelSerializer):
                 user=request.user,
                 deleted_at__isnull=True,
             )
-        if self.instance is not None:
-            fields["parent"].read_only = True
-        if self.instance is not None and request is not None:
-            if request.method in {"PATCH", "PUT"}:
-                fields["description"].read_only = True
         return fields
 
     def validate(self, attrs):
         request = self.context["request"]
-        name = attrs.get("name")
+        parent = attrs.get(
+            "parent",
+            self.instance.parent if self.instance is not None else None,
+        )
+        parent_id = getattr(parent, "pk", None)
+        name = attrs.get(
+            "name",
+            self.instance.name if self.instance is not None else None,
+        )
+
+        if self.instance is not None and parent is not None:
+            visited = set()
+            current = parent
+            while current is not None:
+                if current.pk == self.instance.pk or current.pk in visited:
+                    raise serializers.ValidationError(
+                        {"parent": "A folder cannot be moved inside itself."}
+                    )
+                visited.add(current.pk)
+                current = current.parent
+
         if name is None:
             return attrs
 
-        parent_id = (
-            self.instance.parent_id
-            if self.instance is not None
-            else getattr(attrs.get("parent"), "pk", None)
-        )
         folders = Folder.objects.filter(
             user=request.user,
             parent_id=parent_id,

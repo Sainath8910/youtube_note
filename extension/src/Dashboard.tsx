@@ -2006,7 +2006,7 @@ function downloadNoteAsHtml(note: DashboardNote): void {
       const items = getChecklistItems(block)
         .map(
           (item) =>
-            `<li><span class="checklist-box">${item.checked ? "✓" : ""}</span><span${item.checked ? ' class="is-complete"' : ""}>${escapeHtml(item.text)}</span></li>`,
+            `<li><span class="checklist-box${item.checked ? " is-checked" : ""}">${item.checked ? "✓" : ""}</span><span${item.checked ? ' class="is-complete"' : ""}>${escapeHtml(item.text)}</span></li>`,
         )
         .join("");
       return `<ul class="note-checklist">${items}</ul>`;
@@ -2036,25 +2036,40 @@ function downloadNoteAsHtml(note: DashboardNote): void {
             ? `Captured at ${formatTimestamp(timestamp)}`
             : "";
       const imageMarkup = image
-        ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(alt)}" loading="lazy">`
+        ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(block.type === "image" && caption ? "" : alt)}" loading="lazy">`
         : `<p class="missing-image">${escapeHtml(alt)} (image unavailable)</p>`;
       const imageLink = noteBlockImageLink(block);
       const linkedImage =
         imageLink
           ? `<a href="${escapeHtml(imageLink)}" target="_blank" rel="noopener noreferrer">${imageMarkup}</a>`
           : imageMarkup;
-      const timestampLink =
+      const imageCaption =
+        image && block.type === "image" && caption
+          ? `<figcaption>${escapeHtml(caption)}</figcaption>`
+          : "";
+      const timestampCaption =
         timestampUrl && timestamp !== null
-          ? `<a class="timestamp-link" href="${escapeHtml(timestampUrl)}" target="_blank" rel="noopener noreferrer">Open video at ${formatTimestamp(timestamp)}</a>`
-          : caption
-            ? `<span>${escapeHtml(caption)}</span>`
+          ? `<figcaption><a class="timestamp-link" href="${escapeHtml(timestampUrl)}" target="_blank" rel="noopener noreferrer">Open video at ${formatTimestamp(timestamp)}</a></figcaption>`
+          : block.type === "screenshot" && caption
+            ? `<figcaption>${escapeHtml(caption)}</figcaption>`
             : "";
-      return `<figure class="note-image">${linkedImage}${caption && block.type === "image" ? `<figcaption>${escapeHtml(caption)}</figcaption>` : ""}${timestampLink ? `<figcaption>${timestampLink}</figcaption>` : ""}</figure>`;
+      return `<figure class="note-image">${linkedImage}${imageCaption}${timestampCaption}</figure>`;
     }
     if (block.type === "timestamp") {
       return timestampUrl && timestamp !== null
         ? `<p class="note-timestamp"><a href="${escapeHtml(timestampUrl)}" target="_blank" rel="noopener noreferrer">▶ ${escapeHtml(block.content)} · Open video</a></p>`
         : `<p class="note-timestamp">▶ ${escapeHtml(block.content)}</p>`;
+    }
+    if (block.type === "page_position") {
+      const position = block.metadata?.page_position;
+      const pageUrl = safeExternalHttpUrl(position?.source_url || "");
+      const caption = block.metadata?.caption?.trim() || "Saved page position";
+      const progress =
+        typeof position?.progress === "number" &&
+        Number.isFinite(position.progress)
+          ? `${Math.round(Math.max(0, Math.min(1, position.progress)) * 100)}% through page`
+          : "";
+      return `<aside class="page-position"><strong>${escapeHtml(caption)}</strong>${progress ? `<span>${progress}</span>` : ""}${pageUrl ? `<a href="${escapeHtml(pageUrl)}" target="_blank" rel="noopener noreferrer">Open saved page</a>` : ""}</aside>`;
     }
     if (block.type === "equation") {
       return `<pre class="equation">${escapeHtml(block.content)}</pre>`;
@@ -2066,8 +2081,25 @@ function downloadNoteAsHtml(note: DashboardNote): void {
     `<p>${escapeHtml(note.content || "This note has no text content.")}</p>`;
   const videoUrl = getYoutubeWatchUrl(youtubeId);
   const videoLink = videoUrl
-    ? `<p class="video-link"><a href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener noreferrer">Open related YouTube video</a></p>`
+    ? `<a class="header-link" href="${escapeHtml(videoUrl)}" target="_blank" rel="noopener noreferrer">Watch related video</a>`
     : "";
+  const sourceUrl = safeExternalHttpUrl(note.source_url || "");
+  const sourceLink = sourceUrl
+    ? `<a class="header-link" href="${escapeHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(note.source_title?.trim() || "Open source")}</a>`
+    : "";
+  const noteKind =
+    note.note_type === "VIDEO"
+      ? "Video note"
+      : sourceUrl
+        ? "Web resource"
+        : "Standalone note";
+  const createdDate =
+    note.created_at && Number.isFinite(Date.parse(note.created_at))
+      ? new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(
+          new Date(note.created_at),
+        )
+      : "";
+  const metadata = `<div class="document-meta"><span>${noteKind}</span>${createdDate ? `<span>Created ${escapeHtml(createdDate)}</span>` : ""}</div>`;
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -2075,38 +2107,54 @@ function downloadNoteAsHtml(note: DashboardNote): void {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(title)}</title>
   <style>
-    :root { color-scheme: light; }
-    body { max-width: 820px; margin: 42px auto; padding: 0 26px 48px; color: #17202a; background: #fff; font: 15px/1.7 system-ui, sans-serif; }
-    header { margin-bottom: 30px; padding-bottom: 18px; border-bottom: 2px solid #dbe4ec; }
-    h1 { margin: 0; font-size: 30px; line-height: 1.25; overflow-wrap: anywhere; }
-    h2, h3, h4 { margin: 24px 0 8px; line-height: 1.35; }
+    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; color: #172033; background: #edf2f7; }
+    * { box-sizing: border-box; }
+    body { max-width: 900px; margin: 36px auto; padding: 0 20px 44px; font-family: inherit; font-size: 15px; line-height: 1.75; }
+    main { padding: clamp(24px, 6vw, 64px); border: 1px solid #e1e8f0; border-radius: 18px; background: #fff; box-shadow: 0 20px 60px rgba(15, 23, 42, .09); }
+    .document-header { margin: 0 0 32px; padding: 0 0 24px; border-bottom: 1px solid #e3eaf2; }
+    .eyebrow { margin: 0 0 9px; color: #0e7490; font-size: 10px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
+    h1 { margin: 0; color: #101b2d; font-size: clamp(28px, 5vw, 40px); line-height: 1.15; letter-spacing: -.035em; overflow-wrap: anywhere; }
+    .document-meta { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 15px; }
+    .document-meta span { padding: 5px 10px; color: #53647a; background: #f1f5f9; border: 1px solid #e4eaf1; border-radius: 999px; font-size: 11px; font-weight: 650; }
+    .header-links { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 17px; }
+    .header-link { display: inline-flex; padding: 7px 11px; color: #075985; background: #effaff; border: 1px solid #ccebf5; border-radius: 8px; font-size: 12px; font-weight: 650; text-decoration: none; }
+    h2, h3, h4, h5, h6 { margin: 28px 0 9px; color: #172033; line-height: 1.3; letter-spacing: -.015em; }
+    h2 { font-size: 24px; } h3 { font-size: 20px; } h4 { font-size: 17px; } h5, h6 { font-size: 15px; }
     p { margin: 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-    ul, ol { padding-left: 26px; }
-    li { margin: 5px 0; }
-    .note-table-wrap { overflow-x: auto; margin: 16px 0; }
+    ul, ol { padding-left: 26px; } li { margin: 6px 0; padding-left: 3px; }
+    .note-table-wrap { overflow-x: auto; margin: 20px 0; border: 1px solid #dbe4ee; border-radius: 10px; }
     .note-table { width: 100%; border-collapse: collapse; }
-    .note-table td, .note-table th { min-width: 70px; padding: 8px 10px; border: 1px solid #cbd5e1; white-space: pre-wrap; text-align: left; }
-    .note-table th { background: #eaf0f6; font-weight: 700; }
+    .note-table td, .note-table th { min-width: 70px; padding: 10px 12px; border-bottom: 1px solid #e3eaf2; white-space: pre-wrap; text-align: left; vertical-align: top; }
+    .note-table th { color: #f8fafc; background: #1e3a5f; font-size: 12px; font-weight: 750; }
+    .note-table tbody tr:nth-child(even) { background: #f7fafc; }
     .note-checklist { padding: 0; list-style: none; }
-    .note-checklist li { display: flex; align-items: flex-start; gap: 8px; }
-    .checklist-box { display: inline-grid; width: 14px; height: 14px; flex: 0 0 auto; place-items: center; margin-top: 4px; border: 1px solid #64748b; border-radius: 3px; font-size: 11px; line-height: 1; }
+    .note-checklist li { display: flex; align-items: flex-start; gap: 9px; }
+    .checklist-box { display: inline-grid; width: 17px; height: 17px; flex: 0 0 auto; place-items: center; margin-top: 3px; color: #fff; background: #fff; border: 1.5px solid #94a3b8; border-radius: 5px; font-size: 11px; line-height: 1; }
+    .checklist-box.is-checked { background: #0e7490; border-color: #0e7490; }
     .is-complete { color: #64748b; text-decoration: line-through; }
-    a { color: #075985; overflow-wrap: anywhere; }
-    img { display: block; max-width: 100%; max-height: 680px; object-fit: contain; border-radius: 6px; }
-    figure { margin: 20px 0; }
-    figcaption { margin-top: 7px; color: #526273; font-size: 13px; }
-    .code-block, .resource-card { padding: 14px 16px; border: 1px solid #d4dee8; border-radius: 8px; background: #f5f8fb; }
-    .code-block figcaption { margin: 0 0 9px; font-weight: 650; text-transform: capitalize; }
-    .code-block pre, .equation { overflow-x: auto; margin: 0; padding: 13px; border-radius: 6px; color: #e2e8f0; background: #111827; font: 13px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
-    .resource-card strong { display: block; margin-bottom: 4px; }
-    .resource-card p { margin: 4px 0; }
-    .resource-card a { display: block; margin-top: 8px; }
-    .note-timestamp { display: inline-block; padding: 5px 9px; border: 1px solid #b7d9e6; border-radius: 6px; background: #effaff; }
-    .missing-image { padding: 14px; border: 1px dashed #9aa9b8; border-radius: 6px; }
-    @media print { body { margin: 0 auto; } a { color: #075985; } figure, .code-block, .resource-card { break-inside: avoid; } }
+    a { color: #0369a1; overflow-wrap: anywhere; }
+    img { display: block; max-width: 100%; max-height: 680px; object-fit: contain; border-radius: 9px; }
+    figure { margin: 22px 0; }
+    figcaption { margin-top: 9px; color: #64748b; font-size: 12px; }
+    .note-image { padding: 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; }
+    .code-block, .resource-card, .page-position { margin: 18px 0; padding: 16px 18px; border: 1px solid #dbe4ee; border-radius: 12px; background: #f7fafc; break-inside: avoid; }
+    .code-block { border-left: 4px solid #0e7490; }
+    .code-block figcaption { margin: 0 0 10px; color: #526273; font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+    .code-block pre, .equation { overflow-x: auto; margin: 0; padding: 15px; border-radius: 8px; color: #e2e8f0; background: #111827; font: 13px/1.65 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .resource-card { border-left: 4px solid #6366f1; }
+    .resource-card strong, .page-position strong { display: block; margin-bottom: 6px; color: #1e293b; }
+    .resource-card p { margin: 7px 0; color: #53647a; }
+    .resource-card a, .page-position a { display: inline-block; margin-top: 8px; font-size: 12px; }
+    .page-position { display: grid; gap: 4px; border-left: 4px solid #8b5cf6; }
+    .page-position span { color: #64748b; font-size: 12px; }
+    .note-timestamp { display: inline-block; padding: 7px 11px; border: 1px solid #b7d9e6; border-radius: 8px; background: #effaff; font-weight: 650; }
+    .note-timestamp a { text-decoration: none; }
+    .missing-image { padding: 16px; color: #64748b; border: 1px dashed #9aa9b8; border-radius: 8px; background: #f8fafc; }
+    @media (max-width: 600px) { body { margin: 0; padding: 0; } main { border: 0; border-radius: 0; box-shadow: none; } }
+    @media print { :root { background: #fff; } body { max-width: none; margin: 0; padding: 0; } main { padding: 0; border: 0; border-radius: 0; box-shadow: none; } .header-link { color: #075985; } figure, .code-block, .resource-card, .page-position { break-inside: avoid; } }
   </style>
 </head>
-<body><main><header><h1>${escapeHtml(title)}</h1>${videoLink}</header><article>${content}</article></main></body>
+<body><main class="note-document"><header class="document-header"><p class="eyebrow">Noteshelf · Export</p><h1>${escapeHtml(title)}</h1>${metadata}<nav class="header-links" aria-label="Related links">${videoLink}${sourceLink}</nav></header><article class="document-content">${content}</article></main></body>
 </html>`;
   const blobUrl = URL.createObjectURL(
     new Blob([html], { type: "text/html;charset=utf-8" }),
@@ -2359,22 +2407,46 @@ async function downloadNoteAsPdf(note: DashboardNote): Promise<void> {
     y += 9;
   };
 
+  pdf.setFillColor(14, 116, 144);
+  pdf.roundedRect(margin, y, maxWidth, 4, 2, 2, "F");
+  y += 22;
   pdf.setFont("helvetica", "bold");
-  pdf.setFontSize(22);
-  pdf.setTextColor(24, 37, 52);
+  pdf.setFontSize(25);
+  pdf.setTextColor(16, 42, 67);
   const titleLines = pdf.splitTextToSize(
     note.title.trim() || "Untitled note",
     maxWidth,
   );
-  ensureSpace(titleLines.length * 27 + 18);
+  ensureSpace(titleLines.length * 31 + 48);
   pdf.text(titleLines, margin, y);
-  y += titleLines.length * 27 + 9;
+  y += titleLines.length * 31 + 5;
+  addText(
+    note.note_type === "VIDEO"
+      ? "VIDEO NOTE"
+      : note.source_url?.trim()
+        ? "WEB RESOURCE"
+        : "STANDALONE NOTE",
+    { size: 9, style: "bold", color: [14, 116, 144] },
+  );
+  if (note.created_at && Number.isFinite(Date.parse(note.created_at))) {
+    addText(
+      `Created ${new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+      }).format(new Date(note.created_at))}`,
+      { size: 9, color: [100, 116, 139] },
+    );
+  }
   pdf.setDrawColor(211, 222, 232);
+  pdf.setLineWidth(0.8);
   pdf.line(margin, y, pageWidth - margin, y);
-  y += 18;
+  y += 15;
 
   const videoUrl = getYoutubeWatchUrl(youtubeId);
   if (videoUrl) addLink("Open related YouTube video", videoUrl);
+  const sourceUrl = safeExternalHttpUrl(note.source_url || "");
+  if (sourceUrl) {
+    addLink(note.source_title?.trim() || "Open source", sourceUrl);
+  }
 
   const exportBlocks = noteExportBlocks(note);
   if (!exportBlocks.length) addText("This note has no text content.", { color: [92, 106, 122] });
@@ -2382,7 +2454,15 @@ async function downloadNoteAsPdf(note: DashboardNote): Promise<void> {
     switch (block.type) {
       case "heading":
         y += 5;
-        addText(block.content, { size: 15, style: "bold", color: [24, 37, 52] });
+        addText(block.content, {
+          size:
+            typeof block.metadata?.level === "number"
+              ? Math.max(12, 21 - Math.min(6, Math.max(1, block.metadata.level)) * 1.2)
+              : 17,
+          style: "bold",
+          color: [23, 50, 77],
+          lineHeight: 25,
+        });
         break;
       case "code":
       case "command": {
@@ -2409,8 +2489,8 @@ async function downloadNoteAsPdf(note: DashboardNote): Promise<void> {
           }
           linesOnPage = Math.min(linesOnPage, codeLines.length - index);
           const blockHeight = linesOnPage * lineHeight + 12;
-          pdf.setFillColor(244, 247, 250);
-          pdf.setDrawColor(216, 225, 234);
+          pdf.setFillColor(241, 245, 249);
+          pdf.setDrawColor(14, 116, 144);
           pdf.roundedRect(
             margin,
             y - 10,
@@ -2420,7 +2500,7 @@ async function downloadNoteAsPdf(note: DashboardNote): Promise<void> {
             4,
             "FD",
           );
-          pdf.setTextColor(34, 45, 58);
+          pdf.setTextColor(30, 41, 59);
           for (let line = 0; line < linesOnPage; line += 1) {
             pdf.text(codeLines[index + line], margin + 12, y + line * lineHeight);
           }
@@ -2498,16 +2578,48 @@ async function downloadNoteAsPdf(note: DashboardNote): Promise<void> {
         break;
       }
       case "equation":
+        y += 3;
         addText(block.content, {
           font: "times",
           style: "italic",
           size: 13,
-          color: [39, 54, 72],
+          color: [79, 70, 130],
         });
         break;
+      case "page_position": {
+        const position = block.metadata?.page_position;
+        const caption = block.metadata?.caption?.trim() || "Saved page position";
+        const progress =
+          typeof position?.progress === "number" &&
+          Number.isFinite(position.progress)
+            ? `${Math.round(Math.max(0, Math.min(1, position.progress)) * 100)}% through page`
+            : "";
+        addSectionLabel(caption);
+        if (progress) addText(progress, { size: 9, color: [100, 116, 139] });
+        const pageUrl = safeExternalHttpUrl(position?.source_url || "");
+        if (pageUrl) addLink("Open saved page", pageUrl);
+        break;
+      }
       default:
         addText(block.content);
     }
+  }
+  const pageCount = pdf.getNumberOfPages();
+  for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
+    pdf.setPage(pageNumber);
+    pdf.setDrawColor(226, 232, 240);
+    pdf.setLineWidth(0.6);
+    pdf.line(margin, pageHeight - 37, pageWidth - margin, pageHeight - 37);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(100, 116, 139);
+    pdf.text("Noteshelf · Export", margin, pageHeight - 22);
+    pdf.text(
+      `Page ${pageNumber} of ${pageCount}`,
+      pageWidth - margin,
+      pageHeight - 22,
+      { align: "right" },
+    );
   }
   pdf.save(noteExportFileName(note.title, "pdf"));
 }

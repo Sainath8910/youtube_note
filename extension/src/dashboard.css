@@ -3030,7 +3030,8 @@
 }
 
 .folder-create-form input,
-.folder-create-form textarea {
+.folder-create-form textarea,
+.folder-create-form select {
   width: 100%;
   min-width: 0;
   padding: 11px 12px;
@@ -3051,7 +3052,11 @@
   resize: vertical;
 }
 
-.folder-create-form :where(input, textarea):focus {
+.folder-create-form select {
+  min-height: 40px;
+}
+
+.folder-create-form :where(input, textarea, select):focus {
   border-color: #3e8793;
   outline: 2px solid rgba(103, 232, 249, 0.12);
 }
