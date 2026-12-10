@@ -74,7 +74,7 @@ import {
   FoldersPage,
 } from "./FolderPages";
 import { SourcesPage } from "./SourcesPage";
-import type { DashboardFolder } from "./folderApi";
+import { getDashboardFolder, type DashboardFolder } from "./folderApi";
 import { FolderOrganizerDialog } from "./FolderOrganizerDialog";
 import "./dashboard.css";
 import {
@@ -105,6 +105,7 @@ type NoteWorkspaceLocation =
       youtubeId?: string;
       sourceUrl?: string;
       sourceTitle?: string;
+      folderId?: number;
     }
   | { mode: "existing"; noteId: number }
   | null;
@@ -202,6 +203,11 @@ function locationFromHash(hash = window.location.hash): DashboardLocation {
 
   if (path === "notes/new") {
     const youtubeId = searchParams.get("videoId") ?? undefined;
+    const requestedFolderId = Number(searchParams.get("folderId"));
+    const folderId =
+      Number.isSafeInteger(requestedFolderId) && requestedFolderId > 0
+        ? requestedFolderId
+        : undefined;
     const sourceUrlValue = searchParams.get("sourceUrl");
     let sourceUrl: string | undefined;
     if (sourceUrlValue) {
@@ -235,6 +241,7 @@ function locationFromHash(hash = window.location.hash): DashboardLocation {
               sourceTitle: searchParams.get("sourceTitle")?.slice(0, 500) ?? "",
             }
           : {}),
+        ...(folderId !== undefined ? { folderId } : {}),
       },
       folderId: null,
       videoPlaylistId: null,
@@ -587,7 +594,7 @@ function Dashboard({
       <NoteWorkspace
         key={
           workspaceLocation.mode === "new"
-            ? `new-note-${workspaceLocation.youtubeId ?? ""}-${workspaceLocation.sourceUrl ?? ""}`
+            ? `new-note-${workspaceLocation.youtubeId ?? ""}-${workspaceLocation.sourceUrl ?? ""}-${workspaceLocation.folderId ?? ""}`
             : `note-${workspaceLocation.noteId}`
         }
         location={workspaceLocation}
@@ -771,6 +778,9 @@ function Dashboard({
               onRetryNotes={refreshDashboard}
               onOpenNote={(noteId) => {
                 window.location.hash = `#/notes/${noteId}`;
+              }}
+              onCreateNote={(folderId) => {
+                window.location.hash = `#/notes/new?folderId=${folderId}`;
               }}
             />
           ) : route === "folders" ? (
@@ -2733,6 +2743,8 @@ function NoteWorkspace({
     location.mode === "new" ? location.sourceUrl : undefined;
   const sourceTitle =
     location.mode === "new" ? location.sourceTitle : undefined;
+  const initialFolderId =
+    location.mode === "new" ? location.folderId ?? null : null;
   const hasVideo =
     note?.note_type === "VIDEO" && typeof note.video === "number";
   const videoMetadata = hasVideo ? note?.video_detail : null;
@@ -2764,9 +2776,35 @@ function NoteWorkspace({
   const [newNoteFolder, setNewNoteFolder] = useState<DashboardFolder | null>(
     null,
   );
+  const [newNoteFolderId, setNewNoteFolderId] =
+    useState<number | null>(initialFolderId);
+  const initialFolderSelectionChanged = useRef(false);
   const [thumbnailUnavailable, setThumbnailUnavailable] = useState(false);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const pageTitleRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (!isNew || initialFolderId === null) return;
+    let active = true;
+    void getDashboardFolder(initialFolderId)
+      .then((folder) => {
+        if (active && !initialFolderSelectionChanged.current) {
+          setNewNoteFolder(folder);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active && !initialFolderSelectionChanged.current) {
+          setSaveError(
+            error instanceof Error
+              ? error.message
+              : "Could not load the selected folder.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [initialFolderId, isNew]);
 
   const serializedDocument = JSON.stringify(noteDocument);
   const serializedSavedDocument = JSON.stringify(savedDocument);
@@ -2774,7 +2812,7 @@ function NoteWorkspace({
     (isNew
       ? title.length > 0 ||
         serializedDocument !== serializedSavedDocument ||
-        newNoteFolder !== null
+        newNoteFolderId !== initialFolderId
       : Boolean(
           note &&
             (title !== note.title ||
@@ -2863,7 +2901,7 @@ function NoteWorkspace({
               title: normalizedTitle,
               content,
               document: noteDocument,
-              folder: newNoteFolder?.id ?? null,
+              folder: newNoteFolderId,
             })
           : await createStandaloneDashboardNote({
               title: normalizedTitle,
@@ -2871,7 +2909,7 @@ function NoteWorkspace({
               sourceTitle: location.sourceTitle,
               content,
               document: noteDocument,
-              folder: newNoteFolder?.id ?? null,
+              folder: newNoteFolderId,
             });
       } else {
         if (!note) return;
@@ -2885,7 +2923,7 @@ function NoteWorkspace({
       onSaved(savedNote);
       onDirtyChange(false);
       if (isNew) {
-        window.location.hash = `#/notes/${savedNote.id}`;
+        window.location.replace(`#/notes/${savedNote.id}`);
       } else {
         const updatedDocument = normalizeDocument(savedNote);
         setTitle(savedNote.title);
@@ -3232,9 +3270,15 @@ function NoteWorkspace({
                   }
                   className="note-folder-organize-path"
                   emptyLabel={
-                    isNew || note?.folder == null
-                      ? "No Folder"
-                      : "Folder path unavailable"
+                    isNew
+                      ? newNoteFolderId === null
+                        ? "No Folder"
+                        : newNoteFolder
+                          ? "Folder selected"
+                          : "Loading folder…"
+                      : note?.folder == null
+                        ? "No Folder"
+                        : "Folder path unavailable"
                   }
                 />
               </div>
@@ -3254,12 +3298,15 @@ function NoteWorkspace({
           {isOrganizerOpen && (
             <FolderOrganizerDialog
               initialFolderId={
-                isNew ? newNoteFolder?.id ?? null : note?.folder ?? null
+                isNew ? newNoteFolderId : note?.folder ?? null
               }
               onCancel={() => setIsOrganizerOpen(false)}
               onSaveHere={async (folderId, folder) => {
                 if (isNew) {
+                  initialFolderSelectionChanged.current = true;
+                  setNewNoteFolderId(folderId);
                   setNewNoteFolder(folder);
+                  setSaveError(null);
                   setIsOrganizerOpen(false);
                   return;
                 }

@@ -494,11 +494,13 @@ export function FolderDetailPage({
   notesState,
   onRetryNotes,
   onOpenNote,
+  onCreateNote,
 }: {
   folderId: number;
   notesState: LoadState<DashboardNote[]>;
   onRetryNotes: () => void;
   onOpenNote: (noteId: number) => void;
+  onCreateNote: (folderId: number) => void;
 }) {
   const [folder, setFolder] = useState<LoadState<DashboardFolder>>({ status: "loading" });
   const [children, setChildren] = useState<LoadState<DashboardFolder[]>>({ status: "loading" });
@@ -741,6 +743,15 @@ export function FolderDetailPage({
               {activeTab === "folders" && !creating && !editing && !confirmDelete && (
                 <button className="new-note-button" type="button" onClick={() => setCreating(true)}>
                   <Plus size={15} aria-hidden="true" /> New Subfolder
+                </button>
+              )}
+              {activeTab === "notes" && !editing && !confirmDelete && (
+                <button
+                  className="new-note-button"
+                  type="button"
+                  onClick={() => onCreateNote(folderId)}
+                >
+                  <Plus size={15} aria-hidden="true" /> New Note
                 </button>
               )}
               <label className="folder-sort-control">
