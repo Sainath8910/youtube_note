@@ -126,6 +126,54 @@ const SIDEBAR_COLORS: ThemeColors = {
 const SIDEBAR_WIDTH = 390;
 const SIDEBAR_HEIGHT_MARGIN = 30;
 const MINIMIZED_SIZE = 46;
+const BLOCK_TEXT_LIMIT = 5000;
+const HEADING_LIMIT = 500;
+const URL_LIMIT = 2048;
+const RESOURCE_TITLE_LIMIT = 500;
+const RESOURCE_DESCRIPTION_LIMIT = 1000;
+const IMAGE_DESCRIPTION_LIMIT = 500;
+const CODE_LIMIT = 20000;
+const TABLE_CELL_LIMIT = 500;
+const CHECKLIST_ITEM_LIMIT = 500;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+
+function formatImageSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${Math.ceil(bytes / 1024)} KB`;
+}
+
+function estimateDataUriBytes(value: string): number {
+  if (!value.startsWith("data:")) return 0;
+  const commaIndex = value.indexOf(",");
+  if (commaIndex < 0) return 0;
+  const encoded = value.slice(commaIndex + 1).replace(/=+$/, "");
+  return Math.floor(encoded.length * 3 / 4);
+}
+
+function CharacterCounter({
+  value,
+  limit,
+  colors,
+}: {
+  value: string;
+  limit: number;
+  colors: ThemeColors;
+}) {
+  const overLimit = value.length > limit;
+  return (
+    <span
+      aria-live="polite"
+      style={{
+        alignSelf: "flex-end",
+        color: overLimit ? colors.danger : colors.muted,
+        fontSize: 10,
+      }}
+    >
+      {value.length}/{limit}
+    </span>
+  );
+}
 
 function ImagePreview({
   src,
@@ -1176,6 +1224,12 @@ export function BlockEditor({
       return;
     }
 
+    if (file.size > MAX_IMAGE_BYTES) {
+      window.alert("Out of size limit: images must be 5 MB or smaller.");
+      event.target.value = "";
+      return;
+    }
+
     const reader = new FileReader();
 
     reader.onload = () => {
@@ -1530,24 +1584,28 @@ export function BlockEditor({
                 )}
               </div>
             ) : block.type === "heading" ? (
-              <input
-                value={block.content}
-                aria-label={`Heading text for block ${index + 1}`}
-                onChange={(event) =>
-                  updateBlock(block.id, {
-                    content: event.target.value,
-                  })
-                }
-                placeholder="Heading"
-                style={{
-                  ...editorInputStyle,
-                  fontSize: 17,
-                  fontWeight: 700,
-                  color: colors.primaryText,
-                  background: colors.input,
-                  borderColor: colors.border,
-                }}
-              />
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <input
+                  value={block.content}
+                  maxLength={HEADING_LIMIT}
+                  aria-label={`Heading text for block ${index + 1}`}
+                  onChange={(event) =>
+                    updateBlock(block.id, {
+                      content: event.target.value.slice(0, HEADING_LIMIT),
+                    })
+                  }
+                  placeholder="Heading"
+                  style={{
+                    ...editorInputStyle,
+                    fontSize: 17,
+                    fontWeight: 700,
+                    color: colors.primaryText,
+                    background: colors.input,
+                    borderColor: colors.border,
+                  }}
+                />
+                <CharacterCounter value={block.content} limit={HEADING_LIMIT} colors={colors} />
+              </div>
             ) : block.type === "image" ? (
               <div
                 style={{
@@ -1570,38 +1628,43 @@ export function BlockEditor({
                 />
 
                 {block.metadata?.source !== "upload" && (
-                  <input
-                    value={block.content}
-                    onChange={(event) =>
-                      updateBlock(block.id, {
-                        content: event.target.value,
-                        metadata: {
-                          ...block.metadata,
-                          source: "url",
-                          url: event.target.value,
-                        },
-                      })
-                    }
-                    aria-label={`Image URL for block ${index + 1}`}
-                    placeholder="Image URL"
-                    style={{
-                      ...editorInputStyle,
-                      color: colors.primaryText,
-                      background: colors.input,
-                      borderColor: colors.border,
-                      fontSize: 11,
-                    }}
-                  />
+                  <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                    <input
+                      value={block.content}
+                      maxLength={URL_LIMIT}
+                      onChange={(event) =>
+                        updateBlock(block.id, {
+                          content: event.target.value.slice(0, URL_LIMIT),
+                          metadata: {
+                            ...block.metadata,
+                            source: "url",
+                            url: event.target.value,
+                          },
+                        })
+                      }
+                      aria-label={`Image URL for block ${index + 1}`}
+                      placeholder="Image URL"
+                      style={{
+                        ...editorInputStyle,
+                        color: colors.primaryText,
+                        background: colors.input,
+                        borderColor: colors.border,
+                        fontSize: 11,
+                      }}
+                    />
+                    <CharacterCounter value={block.content} limit={URL_LIMIT} colors={colors} />
+                  </div>
                 )}
 
                 <input
                   value={block.metadata?.alt || ""}
+                  maxLength={IMAGE_DESCRIPTION_LIMIT}
                   aria-label={`Image description for block ${index + 1}`}
                   onChange={(event) =>
                     updateBlock(block.id, {
                       metadata: {
                         ...block.metadata,
-                        alt: event.target.value,
+                        alt: event.target.value.slice(0, IMAGE_DESCRIPTION_LIMIT),
                       },
                     })
                   }
@@ -1614,6 +1677,16 @@ export function BlockEditor({
                     fontSize: 11,
                   }}
                 />
+                <CharacterCounter
+                  value={block.metadata?.alt || ""}
+                  limit={IMAGE_DESCRIPTION_LIMIT}
+                  colors={colors}
+                />
+                {block.metadata?.source === "upload" && (
+                  <span style={{ color: colors.muted, fontSize: 10 }}>
+                    Image size: {formatImageSize(estimateDataUriBytes(block.content))} / 5 MB
+                  </span>
+                )}
                 {block.metadata?.source === "upload" && (
                   <button
                     type="button"
@@ -1677,10 +1750,11 @@ export function BlockEditor({
               >
                 <input
                   value={block.content}
+                  maxLength={URL_LIMIT}
                   aria-label={`URL for block ${index + 1}`}
                   onChange={(event) =>
                     updateBlock(block.id, {
-                      content: event.target.value,
+                      content: event.target.value.slice(0, URL_LIMIT),
                       metadata: {
                         ...block.metadata,
                         url: event.target.value,
@@ -1697,14 +1771,16 @@ export function BlockEditor({
                     fontSize: 12,
                   }}
                 />
+                <CharacterCounter value={block.content} limit={URL_LIMIT} colors={colors} />
                 <input
                   value={block.metadata?.title || ""}
+                  maxLength={RESOURCE_TITLE_LIMIT}
                   aria-label={`Resource title for block ${index + 1}`}
                   onChange={(event) =>
                     updateBlock(block.id, {
                       metadata: {
                         ...block.metadata,
-                        title: event.target.value,
+                        title: event.target.value.slice(0, RESOURCE_TITLE_LIMIT),
                       },
                     })
                   }
@@ -1717,14 +1793,20 @@ export function BlockEditor({
                     fontSize: 11,
                   }}
                 />
+                <CharacterCounter
+                  value={block.metadata?.title || ""}
+                  limit={RESOURCE_TITLE_LIMIT}
+                  colors={colors}
+                />
                 <textarea
                   value={block.metadata?.description || ""}
+                  maxLength={RESOURCE_DESCRIPTION_LIMIT}
                   aria-label={`Resource description for block ${index + 1}`}
                   onChange={(event) =>
                     updateBlock(block.id, {
                       metadata: {
                         ...block.metadata,
-                        description: event.target.value,
+                        description: event.target.value.slice(0, RESOURCE_DESCRIPTION_LIMIT),
                       },
                     })
                   }
@@ -1738,6 +1820,11 @@ export function BlockEditor({
                     fontSize: 12,
                   }}
                 />
+                <CharacterCounter
+                  value={block.metadata?.description || ""}
+                  limit={RESOURCE_DESCRIPTION_LIMIT}
+                  colors={colors}
+                />
               </div>
             ) : block.type === "code" || block.type === "command" ? (
               <div
@@ -1749,6 +1836,7 @@ export function BlockEditor({
               >
                 <CodeEditor
                   value={block.content}
+                  maxLength={CODE_LIMIT}
                   language={
                     block.type === "code"
                       ? String(block.metadata?.language || "")
@@ -1758,6 +1846,7 @@ export function BlockEditor({
                   colors={colors}
                   onChange={(value) => updateBlock(block.id, { content: value })}
                 />
+                <CharacterCounter value={block.content} limit={CODE_LIMIT} colors={colors} />
                 <input
                   value={block.metadata?.[block.type === "code" ? "language" : "shell"] || ""}
                   aria-label={`${block.type === "code" ? "Language" : "Shell"} for block ${index + 1}`}
@@ -1784,27 +1873,31 @@ export function BlockEditor({
                 />
               </div>
             ) : block.type === "bullet_list" || block.type === "numbered_list" ? (
-              <textarea
-                value={block.content}
-                aria-label={`${block.type === "bullet_list" ? "Bulleted" : "Numbered"} list for block ${index + 1}`}
-                onChange={(event) =>
-                  updateBlock(block.id, {
-                    content: event.target.value,
-                  })
-                }
-                placeholder={
-                  block.type === "bullet_list"
-                    ? "One item per line"
-                    : "One item per line"
-                }
-                rows={5}
-                style={{
-                  ...editorTextareaStyle,
-                  color: colors.primaryText,
-                  background: colors.input,
-                  borderColor: colors.border,
-                }}
-              />
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <textarea
+                  value={block.content}
+                  maxLength={BLOCK_TEXT_LIMIT}
+                  aria-label={`${block.type === "bullet_list" ? "Bulleted" : "Numbered"} list for block ${index + 1}`}
+                  onChange={(event) =>
+                    updateBlock(block.id, {
+                      content: event.target.value.slice(0, BLOCK_TEXT_LIMIT),
+                    })
+                  }
+                  placeholder={
+                    block.type === "bullet_list"
+                      ? "One item per line"
+                      : "One item per line"
+                  }
+                  rows={5}
+                  style={{
+                    ...editorTextareaStyle,
+                    color: colors.primaryText,
+                    background: colors.input,
+                    borderColor: colors.border,
+                  }}
+                />
+                <CharacterCounter value={block.content} limit={BLOCK_TEXT_LIMIT} colors={colors} />
+              </div>
             ) : block.type === "table" ? (
               <div style={{ display: "grid", gap: 8 }}>
                 <div style={{ overflowX: "auto" }}>
@@ -1834,32 +1927,36 @@ export function BlockEditor({
                                     : "transparent",
                                 }}
                               >
-                              <input
-                                value={cell}
-                                aria-label={`Table block ${index + 1}, row ${rowIndex + 1}, column ${columnIndex + 1}`}
-                                onChange={(event) => {
-                                  const rows = getTableRows(block).map(
-                                    (currentRow) => [...currentRow],
-                                  );
-                                  rows[rowIndex][columnIndex] = event.target.value;
-                                  updateBlock(block.id, {
-                                    metadata: {
-                                      ...block.metadata,
-                                      table_rows: rows,
-                                    },
-                                  });
-                                }}
-                                style={{
-                                  ...editorInputStyle,
-                                  width: "100%",
-                                  minWidth: 72,
-                                  boxSizing: "border-box",
-                                  color: colors.primaryText,
-                                  background: colors.input,
-                                  borderColor: colors.border,
-                                  fontWeight: isHeader ? 700 : 400,
-                                }}
-                              />
+                              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                                <input
+                                  value={cell}
+                                  maxLength={TABLE_CELL_LIMIT}
+                                  aria-label={`Table block ${index + 1}, row ${rowIndex + 1}, column ${columnIndex + 1}`}
+                                  onChange={(event) => {
+                                    const rows = getTableRows(block).map(
+                                      (currentRow) => [...currentRow],
+                                    );
+                                    rows[rowIndex][columnIndex] = event.target.value.slice(0, TABLE_CELL_LIMIT);
+                                    updateBlock(block.id, {
+                                      metadata: {
+                                        ...block.metadata,
+                                        table_rows: rows,
+                                      },
+                                    });
+                                  }}
+                                  style={{
+                                    ...editorInputStyle,
+                                    width: "100%",
+                                    minWidth: 72,
+                                    boxSizing: "border-box",
+                                    color: colors.primaryText,
+                                    background: colors.input,
+                                    borderColor: colors.border,
+                                    fontWeight: isHeader ? 700 : 400,
+                                  }}
+                                />
+                                <CharacterCounter value={cell} limit={TABLE_CELL_LIMIT} colors={colors} />
+                              </div>
                               </Cell>
                             );
                           })}
@@ -1944,6 +2041,9 @@ export function BlockEditor({
                     + Add column
                   </button>
                 </div>
+                <span style={{ alignSelf: "flex-end", color: colors.muted, fontSize: 10 }}>
+                  Table: {getTableRows(block).length}/20 rows · {(getTableRows(block)[0]?.length ?? 0)}/12 columns · cells 500 max
+                </span>
               </div>
             ) : block.type === "checklist" ? (
               <div style={{ display: "grid", gap: 7 }}>
@@ -1995,12 +2095,13 @@ export function BlockEditor({
                     </button>
                     <input
                       value={item.text}
+                      maxLength={CHECKLIST_ITEM_LIMIT}
                       aria-label={`Checklist item ${itemIndex + 1}`}
                       onChange={(event) => {
                         const items = getChecklistItems(block).map(
                           (currentItem) =>
                             currentItem.id === item.id
-                              ? { ...currentItem, text: event.target.value }
+                              ? { ...currentItem, text: event.target.value.slice(0, CHECKLIST_ITEM_LIMIT) }
                               : currentItem,
                         );
                         updateBlock(block.id, {
@@ -2027,6 +2128,7 @@ export function BlockEditor({
                         opacity: item.checked ? 0.7 : 1,
                       }}
                     />
+                    <CharacterCounter value={item.text} limit={CHECKLIST_ITEM_LIMIT} colors={colors} />
                     <button
                       type="button"
                       title={`Remove checklist item ${itemIndex + 1}`}
@@ -2078,33 +2180,37 @@ export function BlockEditor({
                 </button>
               </div>
             ) : (
-              <textarea
-                value={block.content}
-                aria-label={`${block.type === "equation" ? "Equation" : "Paragraph"} content for block ${index + 1}`}
-                onChange={(event) =>
-                  updateBlock(block.id, {
-                    content: event.target.value,
-                  })
-                }
-                placeholder={
-                  block.type === "equation"
-                    ? "Write equation, e.g. E = mc^2"
-                    : "Write your note..."
-                }
-                rows={block.type === "equation" ? 2 : 4}
-                style={{
-                  ...editorTextareaStyle,
-                  fontFamily:
+              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <textarea
+                  value={block.content}
+                  maxLength={BLOCK_TEXT_LIMIT}
+                  aria-label={`${block.type === "equation" ? "Equation" : "Paragraph"} content for block ${index + 1}`}
+                  onChange={(event) =>
+                    updateBlock(block.id, {
+                      content: event.target.value.slice(0, BLOCK_TEXT_LIMIT),
+                    })
+                  }
+                  placeholder={
                     block.type === "equation"
-                      ? "Cambria Math, STIX Two Math, serif"
-                      : undefined,
-                  fontSize: block.type === "equation" ? 17 : 14,
-                  fontStyle: block.type === "equation" ? "italic" : undefined,
-                  color: colors.primaryText,
-                  background: colors.input,
-                  borderColor: colors.border,
-                }}
-              />
+                      ? "Write equation, e.g. E = mc^2"
+                      : "Write your note..."
+                  }
+                  rows={block.type === "equation" ? 2 : 4}
+                  style={{
+                    ...editorTextareaStyle,
+                    fontFamily:
+                      block.type === "equation"
+                        ? "Cambria Math, STIX Two Math, serif"
+                        : undefined,
+                    fontSize: block.type === "equation" ? 17 : 14,
+                    fontStyle: block.type === "equation" ? "italic" : undefined,
+                    color: colors.primaryText,
+                    background: colors.input,
+                    borderColor: colors.border,
+                  }}
+                />
+                <CharacterCounter value={block.content} limit={BLOCK_TEXT_LIMIT} colors={colors} />
+              </div>
             )}
 
             {/* Block actions */}
@@ -3120,6 +3226,16 @@ function NoteWriter({
             : block.content.trim(),
       })),
     };
+
+    const documentBytes = new TextEncoder().encode(
+      JSON.stringify(cleanedDocument),
+    ).byteLength;
+    if (documentBytes > MAX_DOCUMENT_BYTES) {
+      setError(
+        `This note is too large (${(documentBytes / (1024 * 1024)).toFixed(2)} MB). The document limit is 20 MB. Remove or resize large images.`,
+      );
+      return;
+    }
 
     const plainText = documentToPlainText(cleanedDocument);
 

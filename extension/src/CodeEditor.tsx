@@ -21,6 +21,7 @@ interface CodeEditorProps {
   ariaLabel: string;
   colors: ThemeColors;
   onChange?: (value: string) => void;
+  maxLength?: number;
   readOnly?: boolean;
   wrapLines?: boolean;
 }
@@ -54,6 +55,7 @@ export function CodeEditor({
   ariaLabel,
   colors,
   onChange,
+  maxLength,
   readOnly = false,
   wrapLines = false,
 }: CodeEditorProps) {
@@ -78,7 +80,9 @@ export function CodeEditor({
           ...getLanguageExtension(language),
           ...(wrapLines ? [EditorView.lineWrapping] : []),
         ]}
-        onChange={onChange}
+        onChange={(value) =>
+          onChange?.(maxLength ? value.slice(0, maxLength) : value)
+        }
         readOnly={readOnly}
         editable={!readOnly}
         basicSetup={{

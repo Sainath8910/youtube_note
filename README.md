@@ -32,6 +32,37 @@ The Chrome extension adds a sidebar to YouTube watch pages and supported web pag
 - **Account management:** Sign in with email or Google through Supabase, reset or change your password, and manage your username.
 - **Optional AI workspace sync:** The Notes Sync Bridge can synchronize selected notes, folders, playlists, and videos with the AI version when both installations are configured.
 
+## Note block limits
+
+Rich note documents and uploads use the following limits:
+
+| Block or field | Maximum |
+| --- | --- |
+| Complete rich note document | 20 MB |
+| API request body | 24 MB |
+| Blocks in one note | 500 |
+| Paragraph / equation | 5,000 characters per block |
+| Heading | 500 characters |
+| Bulleted / numbered list | 5,000 characters and 500 items |
+| Code / command | 20,000 characters |
+| URL block | 2,048 characters |
+| Resource title | 500 characters |
+| Resource description | 1,000 characters |
+| Image URL | 2,048 characters |
+| Image description / alt text | 500 characters |
+| Uploaded or captured image | 5 MB, 40 MP, and 10,000 pixels per width or height |
+| Supported image formats | PNG, JPEG, GIF, WebP, and BMP |
+| Table | 20 rows, 12 columns, and 500 characters per cell |
+| Checklist | 500 items and 500 characters per item |
+| Timestamp block | Captures the video timestamp; no separate text limit |
+| Page-position block | Uses the captured page position and optional caption; no separate caption limit |
+| Screenshot block | Uses the image limits above |
+| Note title | 500 characters |
+| Source URL / source title | 2,048 / 500 characters |
+| Folder name | 255 characters |
+
+Text counters are displayed beside editable block fields. Oversized files are rejected before upload, and saving an oversized document produces a clear size-limit message. Image URLs must use public HTTP or HTTPS addresses.
+
 ## Technologies
 
 - **Frontend and browser extension:** React, TypeScript, Vite, and Chrome Extension Manifest V3

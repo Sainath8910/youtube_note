@@ -1538,11 +1538,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       body: JSON.stringify(note),
     })
       .then(async (response) => {
-        const data = await response.json();
-
         if (!response.ok) {
-          throw new Error(data?.detail || JSON.stringify(data));
+          const responseText = await response.text();
+          let data: unknown = null;
+          try {
+            data = responseText ? JSON.parse(responseText) : null;
+          } catch {
+            data = null;
+          }
+          const detail =
+            typeof data === "object" &&
+            data !== null &&
+            "detail" in data &&
+            typeof data.detail === "string"
+              ? data.detail
+              : "";
+          throw new Error(
+            response.status === 413
+              ? "This note is too large. Reduce image size or remove large block content. The document limit is 20 MB."
+              : detail
+                ? `Could not save note: ${detail}`
+                : response.status === 400
+                  ? "Could not save note: the note document contains an invalid or unsupported value."
+                  : `Could not save note (${response.status}).`,
+          );
         }
+        const data = await response.json();
 
         sendResponse({
           success: true,

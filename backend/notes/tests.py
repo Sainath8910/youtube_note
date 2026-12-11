@@ -154,6 +154,34 @@ class NoteValidationTests(APITestCase):
         self.assertFalse(serializer.is_valid())
         self.assertIn("document", serializer.errors)
 
+    def test_block_character_limits_are_enforced(self):
+        cases = [
+            ("heading", "x" * 501, {}),
+            ("paragraph", "x" * 5001, {}),
+            ("code", "x" * 20001, {}),
+            ("table", "", {"table_rows": [["x" * 501]]}),
+            ("checklist", "", {
+                "checklist_items": [{"id": "item", "text": "x" * 501, "checked": False}]
+            }),
+        ]
+        for block_type, content, metadata in cases:
+            with self.subTest(block_type=block_type):
+                serializer = NoteSerializer(data={
+                    "title": "Limit test",
+                    "note_type": Note.NoteType.STANDALONE,
+                    "document": {
+                        "version": 1,
+                        "blocks": [{
+                            "id": "limited",
+                            "type": block_type,
+                            "content": content,
+                            "metadata": metadata,
+                        }],
+                    },
+                })
+                self.assertFalse(serializer.is_valid())
+                self.assertIn("document", serializer.errors)
+
     def test_valid_png_image_bytes_are_accepted(self):
         png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4////fwAJ+wP9KobjigAAAABJRU5ErkJggg=="
         serializer = NoteSerializer(data={

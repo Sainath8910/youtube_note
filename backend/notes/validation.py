@@ -11,14 +11,23 @@ from PIL.Image import DecompressionBombError
 
 from rest_framework import serializers
 
-MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
 MAX_BLOCKS = 500
 MAX_BLOCK_CONTENT_CHARS = 100_000
 MAX_BLOCK_ID_CHARS = 128
-MAX_TABLE_ROWS = 100
-MAX_TABLE_COLUMNS = 20
-MAX_TABLE_CELL_CHARS = 10_000
+MAX_HEADING_CHARS = 500
+MAX_PARAGRAPH_CHARS = 5_000
+MAX_LIST_CHARS = 5_000
+MAX_CODE_CHARS = 20_000
+MAX_URL_CHARS = 2048
+MAX_RESOURCE_TITLE_CHARS = 500
+MAX_RESOURCE_DESCRIPTION_CHARS = 1000
+MAX_IMAGE_DESCRIPTION_CHARS = 500
+MAX_TABLE_ROWS = 20
+MAX_TABLE_COLUMNS = 12
+MAX_TABLE_CELL_CHARS = 500
 MAX_CHECKLIST_ITEMS = 500
+MAX_CHECKLIST_ITEM_CHARS = 500
 MAX_LIST_ITEMS = 500
 MAX_IMAGE_DATA_URI_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000
@@ -125,7 +134,7 @@ def validate_rich_document(document, allow_legacy=False):
     except (TypeError, ValueError, UnicodeEncodeError):
         raise serializers.ValidationError({"document": "Document is not valid JSON."}) from None
     if len(encoded) > MAX_DOCUMENT_BYTES:
-        raise serializers.ValidationError({"document": "Document exceeds the 2 MB size limit."})
+        raise serializers.ValidationError({"document": "Document exceeds the 20 MB size limit."})
 
     if document.get("version") != 1:
         raise serializers.ValidationError({"document": "Document version must be 1."})
@@ -150,8 +159,24 @@ def validate_rich_document(document, allow_legacy=False):
         seen_ids.add(block_id)
         if block_type not in BLOCK_TYPES:
             raise serializers.ValidationError({prefix: f"Unsupported block type: {block_type!r}."})
-        if not isinstance(content, str) or len(content) > MAX_BLOCK_CONTENT_CHARS:
+        if not isinstance(content, str):
             raise serializers.ValidationError({prefix: "Block content must be text within the size limit."})
+        if block_type not in {"image", "screenshot"} and len(content) > MAX_BLOCK_CONTENT_CHARS:
+            raise serializers.ValidationError({prefix: "Block content must be text within the size limit."})
+
+        content_limit = {
+            "heading": MAX_HEADING_CHARS,
+            "paragraph": MAX_PARAGRAPH_CHARS,
+            "equation": MAX_PARAGRAPH_CHARS,
+            "bullet_list": MAX_LIST_CHARS,
+            "numbered_list": MAX_LIST_CHARS,
+            "code": MAX_CODE_CHARS,
+            "command": MAX_CODE_CHARS,
+        }.get(block_type)
+        if content_limit is not None and len(content) > content_limit:
+            raise serializers.ValidationError(
+                {prefix: f"{block_type.title()} text exceeds the {content_limit:,} character limit."}
+            )
 
         metadata = block.get("metadata")
         if metadata is not None and not isinstance(metadata, dict):
@@ -195,6 +220,10 @@ def validate_rich_document(document, allow_legacy=False):
                 item_ids.add(item_id)
                 if not isinstance(item.get("text"), str) or not isinstance(item.get("checked"), bool):
                     raise serializers.ValidationError({prefix: f"Checklist item {item_index} is malformed."})
+                if len(item["text"]) > MAX_CHECKLIST_ITEM_CHARS:
+                    raise serializers.ValidationError(
+                        {prefix: f"Checklist item {item_index} exceeds the {MAX_CHECKLIST_ITEM_CHARS} character limit."}
+                    )
 
         if block_type in {"bullet_list", "numbered_list"}:
             lines = [line for line in content.splitlines() if line.strip()]
@@ -202,10 +231,23 @@ def validate_rich_document(document, allow_legacy=False):
                 raise serializers.ValidationError({prefix: "List contains too many items."})
 
         if block_type == "url":
+            if len(content) > MAX_URL_CHARS:
+                raise serializers.ValidationError({prefix: f"URL exceeds the {MAX_URL_CHARS} character limit."})
+            if len(metadata.get("title") or "") > MAX_RESOURCE_TITLE_CHARS:
+                raise serializers.ValidationError({prefix: f"Resource title exceeds the {MAX_RESOURCE_TITLE_CHARS} character limit."})
+            if len(metadata.get("description") or "") > MAX_RESOURCE_DESCRIPTION_CHARS:
+                raise serializers.ValidationError({prefix: f"Resource description exceeds the {MAX_RESOURCE_DESCRIPTION_CHARS} character limit."})
             for field in ("url", "thumbnail"):
                 value = metadata.get(field)
                 if value:
                     validate_external_url(value, f"{prefix} {field}")
+
+        if block_type == "image":
+            alt = metadata.get("alt")
+            if alt is not None and (not isinstance(alt, str) or len(alt) > MAX_IMAGE_DESCRIPTION_CHARS):
+                raise serializers.ValidationError(
+                    {prefix: f"Image description exceeds the {MAX_IMAGE_DESCRIPTION_CHARS} character limit."}
+                )
 
         if "timestamp_seconds" in metadata:
             value = metadata["timestamp_seconds"]
